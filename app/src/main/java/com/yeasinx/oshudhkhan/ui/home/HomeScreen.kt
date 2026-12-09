@@ -1,5 +1,6 @@
 package com.yeasinx.oshudhkhan.ui.home
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -208,10 +209,15 @@ private fun FeaturedDose(
                         Text("Mark taken")
                     }
                 } else {
-                    TextButton(
+                    OutlinedButton(
                         onClick = markTaken,
-                        colors = ButtonDefaults.textButtonColors(contentColor = colors.onPrimaryContainer)
-                    ) { Text("Mark taken") }
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onPrimaryContainer),
+                        border = BorderStroke(1.dp, colors.onPrimaryContainer.copy(alpha = .75f))
+                    ) {
+                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(7.dp))
+                        Text("Mark taken")
+                    }
                 }
             }
         }
