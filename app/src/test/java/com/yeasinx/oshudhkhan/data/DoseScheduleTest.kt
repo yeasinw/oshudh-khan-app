@@ -59,6 +59,25 @@ class DoseScheduleTest {
         assertEquals(next, DoseSchedule.nextReminderAt(recurring, LocalTime.of(8, 0), now))
     }
 
+    @Test fun monthLongScheduleStaysAnchoredAfterTheLastDoseTime() {
+        val recurring = medicine(FrequencyType.EVERY_N_DAYS, interval = 30).copy(reminderTimes = "08:00")
+        val nextDay = start.plusDays(30)
+        val firstDose = start.atTime(8, 0).atZone(zone)
+
+        assertEquals(nextDay, DoseSchedule.nextDueDate(recurring, nextDay, zone))
+        assertTrue(DoseSchedule.isDueOn(recurring, nextDay, zone))
+        assertTrue(DoseSchedule.dosesFor(recurring, nextDay.minusDays(1), zone).isEmpty())
+        assertEquals(nextDay.atTime(8, 0).atZone(zone), DoseSchedule.nextReminder(recurring, firstDose)?.at)
+    }
+
+    @Test(timeout = 1000L) fun largeIntervalsDoNotScanEveryDay() {
+        val recurring = medicine(FrequencyType.EVERY_N_DAYS, interval = Int.MAX_VALUE)
+        val next = start.plusDays(Int.MAX_VALUE.toLong())
+        assertEquals(start, DoseSchedule.nextDueDate(recurring, start.minusDays(1), zone))
+        assertEquals(next, DoseSchedule.nextDueDate(recurring, start.plusDays(1), zone))
+        assertTrue(DoseSchedule.isDueOn(recurring, next, zone))
+    }
+
     @Test fun pausedMedicineHasNoUpcomingReminder() {
         val paused = medicine(FrequencyType.DAILY, active = false)
         assertNull(DoseSchedule.nextReminder(paused, start.atStartOfDay(zone)))

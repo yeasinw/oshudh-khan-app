@@ -29,7 +29,8 @@ internal fun reminderTimeFormat(): DateTimeFormatter {
 }
 
 internal fun reminderDayLabel(date: LocalDate, today: LocalDate): String {
-    val shortDate = date.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault()))
+    val pattern = if (date.year == today.year) "EEE, MMM d" else "EEE, MMM d, uuuu"
+    val shortDate = date.format(DateTimeFormatter.ofPattern(pattern, Locale.getDefault()))
     return when (date) {
         today -> "Today"
         today.plusDays(1) -> "Tomorrow · $shortDate"

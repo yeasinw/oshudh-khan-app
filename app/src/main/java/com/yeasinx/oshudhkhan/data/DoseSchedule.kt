@@ -20,7 +20,7 @@ object DoseSchedule {
             .mapNotNull { runCatching { LocalTime.parse(it) }.getOrNull() }
 
     fun isDueOn(medicine: Medicine, date: LocalDate, zone: ZoneId = ZoneId.systemDefault()): Boolean {
-        val start = Instant.ofEpochMilli(medicine.createdAt).atZone(zone).toLocalDate()
+        val start = startDate(medicine, zone)
         if (date.isBefore(start)) return false
         return when (medicine.frequencyType) {
             FrequencyType.DAILY -> true
@@ -56,8 +56,16 @@ object DoseSchedule {
 
     // First date on or after `from` when the medicine is due.
     fun nextDueDate(medicine: Medicine, from: LocalDate, zone: ZoneId = ZoneId.systemDefault()): LocalDate {
-        var date = from
-        while (!isDueOn(medicine, date, zone)) date = date.plusDays(1)
-        return date
+        val start = startDate(medicine, zone)
+        val earliest = maxOf(start, from)
+        if (medicine.frequencyType == FrequencyType.DAILY) return earliest
+
+        // Jump to the next multiple of the interval instead of scanning each day.
+        val interval = medicine.intervalDays.coerceAtLeast(1).toLong()
+        val remainder = ChronoUnit.DAYS.between(start, earliest) % interval
+        return if (remainder == 0L) earliest else earliest.plusDays(interval - remainder)
     }
+
+    private fun startDate(medicine: Medicine, zone: ZoneId): LocalDate =
+        Instant.ofEpochMilli(medicine.createdAt).atZone(zone).toLocalDate()
 }
