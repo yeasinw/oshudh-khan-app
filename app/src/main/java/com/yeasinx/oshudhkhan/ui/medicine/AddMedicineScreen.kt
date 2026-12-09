@@ -167,7 +167,7 @@ fun AddMedicineScreen(viewModel: MedicineViewModel, medicineId: Int?, onNavigate
                         },
                         shape = SegmentedButtonDefaults.itemShape(1, 2),
                         colors = selectedColors,
-                        label = { Text("Every X days") }
+                        label = { Text("Custom interval") }
                     )
                 }
                 if (!daily) {
