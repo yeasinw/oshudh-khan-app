@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.yeasinx.oshudhkhan.data.DoseSchedule
 import com.yeasinx.oshudhkhan.data.local.FrequencyType
@@ -31,7 +32,7 @@ import java.time.LocalTime
 import java.time.ZonedDateTime
 
 private const val MAX_TIMES_PER_DAY = 4
-private const val MAX_INTERVAL_DAYS = 14
+private const val DEFAULT_INTERVAL_DAYS = "2"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -40,7 +41,7 @@ fun AddMedicineScreen(viewModel: MedicineViewModel, medicineId: Int?, onNavigate
     var name by rememberSaveable(medicineId) { mutableStateOf("") }
     var dosage by rememberSaveable(medicineId) { mutableStateOf("") }
     var daily by rememberSaveable(medicineId) { mutableStateOf(true) }
-    var intervalDays by rememberSaveable(medicineId) { mutableIntStateOf(2) }
+    var intervalInput by rememberSaveable(medicineId) { mutableStateOf(DEFAULT_INTERVAL_DAYS) }
     var dailySlots by rememberSaveable(medicineId) { mutableStateOf(arrayListOf("")) }
     var intervalSlot by rememberSaveable(medicineId) { mutableStateOf("") }
     var initialized by rememberSaveable(medicineId) { mutableStateOf(false) }
@@ -60,7 +61,7 @@ fun AddMedicineScreen(viewModel: MedicineViewModel, medicineId: Int?, onNavigate
             name = medicine.name
             dosage = medicine.dosage
             daily = medicine.frequencyType == FrequencyType.DAILY
-            intervalDays = if (daily) 2 else medicine.intervalDays
+            intervalInput = if (daily) DEFAULT_INTERVAL_DAYS else medicine.intervalDays.toString()
             val times = medicine.reminderTimes.split(",").map(String::trim)
             // Keep separate drafts so changing the repeat mode never discards entered times.
             dailySlots = ArrayList(if (daily) times else times.take(1))
@@ -71,25 +72,28 @@ fun AddMedicineScreen(viewModel: MedicineViewModel, medicineId: Int?, onNavigate
 
     val slots = if (daily) dailySlots else listOf(intervalSlot)
     val validation = validateReminderTimes(slots)
-    val canSave = name.isNotBlank() && dosage.isNotBlank() && validation.isValid && (!isEditing || original != null)
+    val interval = if (daily) 1 else parseIntervalDays(intervalInput)
+    val canSave = name.isNotBlank() && dosage.isNotBlank() &&
+        validation.isValid && interval != null && (!isEditing || original != null)
 
     fun makeMedicine(at: ZonedDateTime): Medicine? {
         if (!validation.isValid || (isEditing && original == null)) return null
         val frequency = if (daily) FrequencyType.DAILY else FrequencyType.EVERY_N_DAYS
         val times = validation.times.joinToString(",")
-        val interval = if (daily) 1 else intervalDays
+        val days = interval ?: return null
         return original?.copy(
             name = name.trim(), dosage = dosage.trim(), frequencyType = frequency,
-            timesPerDay = validation.times.size, intervalDays = interval, reminderTimes = times
+            timesPerDay = validation.times.size, intervalDays = days, reminderTimes = times
         ) ?: Medicine(
             name = name.trim(), dosage = dosage.trim(), frequencyType = frequency,
-            timesPerDay = validation.times.size, intervalDays = interval, reminderTimes = times,
+            timesPerDay = validation.times.size, intervalDays = days, reminderTimes = times,
             createdAt = at.toInstant().toEpochMilli()
         )
     }
 
     val preview = makeMedicine(now)?.let { DoseSchedule.nextReminder(it, now) }
     val previewLabel = when {
+        interval == null -> "Enter a valid repeat interval."
         validation.duplicateIndices.isNotEmpty() -> "Choose a different time for each reminder."
         !validation.isValid -> "Set a time for each reminder."
         original?.isActive == false -> "Reminders are paused."
@@ -167,15 +171,18 @@ fun AddMedicineScreen(viewModel: MedicineViewModel, medicineId: Int?, onNavigate
                     )
                 }
                 if (!daily) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Repeat every $intervalDays days", Modifier.weight(1f))
-                        IconButton(onClick = { intervalDays-- }, enabled = intervalDays > 2) {
-                            Icon(Icons.Default.Remove, contentDescription = "Fewer days between reminders")
-                        }
-                        IconButton(onClick = { intervalDays++ }, enabled = intervalDays < MAX_INTERVAL_DAYS) {
-                            Icon(Icons.Default.Add, contentDescription = "More days between reminders")
-                        }
-                    }
+                    OutlinedTextField(
+                        value = intervalInput,
+                        onValueChange = { intervalInput = it },
+                        label = { Text("Repeat interval (days)") },
+                        supportingText = {
+                            Text(if (interval == null) "Enter a whole number of days (at least 2)." else "For example, 30 for every 30 days.")
+                        },
+                        isError = interval == null,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
