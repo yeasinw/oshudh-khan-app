@@ -9,9 +9,8 @@ import com.yeasinx.oshudhkhan.data.local.FrequencyType
 import com.yeasinx.oshudhkhan.data.DoseSchedule
 import com.yeasinx.oshudhkhan.data.local.Medicine
 import java.time.LocalDate
-import java.time.LocalDateTime
+import java.time.ZonedDateTime
 import java.time.LocalTime
-import java.time.ZoneId
 
 object AlarmScheduler {
 
@@ -26,11 +25,17 @@ object AlarmScheduler {
     fun scheduleMedicineAlarms(context: Context, medicine: Medicine) {
         val times = medicine.reminderTimes.split(",").map { it.trim() }.filter { it.isNotEmpty() }
 
+        val now = ZonedDateTime.now()
+        val seenTimes = mutableSetOf<LocalTime>()
         times.forEachIndexed { index, time ->
             val parts = time.split(":")
             if (parts.size < 2) return@forEachIndexed
             val hour = parts[0].toIntOrNull() ?: return@forEachIndexed
             val minute = parts[1].toIntOrNull() ?: return@forEachIndexed
+
+            val doseTime = runCatching { LocalTime.of(hour, minute) }.getOrNull()
+                ?: return@forEachIndexed
+            if (!seenTimes.add(doseTime)) return@forEachIndexed
 
             val requestCode = requestCode(medicine.id, index)
 
@@ -56,13 +61,8 @@ object AlarmScheduler {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            // First trigger on a day the medicine is actually due (keeps EVERY_N_DAYS in phase with DoseSchedule)
-            val zone = ZoneId.systemDefault()
-            val now = LocalDateTime.now(zone)
-            val earliest = if (now.toLocalTime() < LocalTime.of(hour, minute)) now.toLocalDate()
-                           else now.toLocalDate().plusDays(1)
-            val triggerDate: LocalDate = DoseSchedule.nextDueDate(medicine, earliest, zone)
-            val triggerAtMillis = triggerDate.atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()
+            val triggerAtMillis = DoseSchedule.nextReminderAt(medicine, doseTime, now)
+                .toInstant().toEpochMilli()
 
             setExact(context, triggerAtMillis, pendingIntent)
         }

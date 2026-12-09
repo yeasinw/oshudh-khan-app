@@ -1,7 +1,9 @@
 package com.yeasinx.oshudhkhan.ui.medicine
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -11,51 +13,93 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import com.yeasinx.oshudhkhan.data.DoseSchedule
 import com.yeasinx.oshudhkhan.data.local.FrequencyType
 import com.yeasinx.oshudhkhan.data.local.Medicine
+import com.yeasinx.oshudhkhan.data.validateReminderTimes
+import com.yeasinx.oshudhkhan.ui.reminderClock
+import com.yeasinx.oshudhkhan.ui.reminderDayLabel
+import com.yeasinx.oshudhkhan.ui.reminderTimeFormat
+import java.time.LocalTime
+import java.time.ZonedDateTime
+
+private const val MAX_TIMES_PER_DAY = 4
+private const val MAX_INTERVAL_DAYS = 14
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AddMedicineScreen(
-    viewModel: MedicineViewModel,
-    medicineId: Int?,
-    onNavigateBack: () -> Unit
-) {
-    var name by remember { mutableStateOf("") }
-    var dosage by remember { mutableStateOf("") }
-    var frequencyType by remember { mutableStateOf(FrequencyType.DAILY) }
-    var timesPerDay by remember { mutableIntStateOf(1) }
-    var intervalDays by remember { mutableIntStateOf(2) }
-    val reminderTimes = remember { mutableStateListOf("08:00") }
-    var showTimePickerForIndex by remember { mutableStateOf<Int?>(null) }
-    var original by remember { mutableStateOf<Medicine?>(null) }
+fun AddMedicineScreen(viewModel: MedicineViewModel, medicineId: Int?, onNavigateBack: () -> Unit) {
     val isEditing = medicineId != null
+    var name by rememberSaveable(medicineId) { mutableStateOf("") }
+    var dosage by rememberSaveable(medicineId) { mutableStateOf("") }
+    var daily by rememberSaveable(medicineId) { mutableStateOf(true) }
+    var intervalDays by rememberSaveable(medicineId) { mutableIntStateOf(2) }
+    var dailySlots by rememberSaveable(medicineId) { mutableStateOf(arrayListOf("")) }
+    var intervalSlot by rememberSaveable(medicineId) { mutableStateOf("") }
+    var initialized by rememberSaveable(medicineId) { mutableStateOf(false) }
+    var editingTime by rememberSaveable(medicineId) { mutableStateOf<Int?>(null) }
+    var original by remember(medicineId) { mutableStateOf<Medicine?>(null) }
 
-    // Pre-fill the form once when editing
+    val now by remember { reminderClock() }.collectAsState(initial = ZonedDateTime.now())
+    val timeFormat = reminderTimeFormat()
+    val is24Hour = DateFormat.is24HourFormat(LocalContext.current)
+    val colors = MaterialTheme.colorScheme
+
     LaunchedEffect(medicineId) {
-        if (medicineId == null || original != null) return@LaunchedEffect
+        if (medicineId == null) return@LaunchedEffect
         val medicine = viewModel.getMedicine(medicineId) ?: return@LaunchedEffect
         original = medicine
-        name = medicine.name
-        dosage = medicine.dosage
-        frequencyType = medicine.frequencyType
-        timesPerDay = medicine.timesPerDay
-        intervalDays = if (medicine.frequencyType == FrequencyType.EVERY_N_DAYS) medicine.intervalDays else 2
-        reminderTimes.clear()
-        reminderTimes.addAll(
-            medicine.reminderTimes.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-                .ifEmpty { listOf("08:00") }
+        if (!initialized) {
+            name = medicine.name
+            dosage = medicine.dosage
+            daily = medicine.frequencyType == FrequencyType.DAILY
+            intervalDays = if (daily) 2 else medicine.intervalDays
+            val times = medicine.reminderTimes.split(",").map(String::trim)
+            // Keep separate drafts so changing the repeat mode never discards entered times.
+            dailySlots = ArrayList(if (daily) times else times.take(1))
+            intervalSlot = times.firstOrNull().orEmpty()
+            initialized = true
+        }
+    }
+
+    val slots = if (daily) dailySlots else listOf(intervalSlot)
+    val validation = validateReminderTimes(slots)
+    val canSave = name.isNotBlank() && dosage.isNotBlank() && validation.isValid && (!isEditing || original != null)
+
+    fun makeMedicine(at: ZonedDateTime): Medicine? {
+        if (!validation.isValid || (isEditing && original == null)) return null
+        val frequency = if (daily) FrequencyType.DAILY else FrequencyType.EVERY_N_DAYS
+        val times = validation.times.joinToString(",")
+        val interval = if (daily) 1 else intervalDays
+        return original?.copy(
+            name = name.trim(), dosage = dosage.trim(), frequencyType = frequency,
+            timesPerDay = validation.times.size, intervalDays = interval, reminderTimes = times
+        ) ?: Medicine(
+            name = name.trim(), dosage = dosage.trim(), frequencyType = frequency,
+            timesPerDay = validation.times.size, intervalDays = interval, reminderTimes = times,
+            createdAt = at.toInstant().toEpochMilli()
         )
     }
 
-    val isFormValid = name.isNotBlank() && dosage.isNotBlank() && (!isEditing || original != null)
+    val preview = makeMedicine(now)?.let { DoseSchedule.nextReminder(it, now) }
+    val previewLabel = when {
+        validation.duplicateIndices.isNotEmpty() -> "Choose a different time for each reminder."
+        !validation.isValid -> "Set a time for each reminder."
+        original?.isActive == false -> "Reminders are paused."
+        preview != null ->
+            "${reminderDayLabel(preview.at.toLocalDate(), now.toLocalDate())} at ${preview.at.format(timeFormat)}"
+        else -> "No scheduled reminder."
+    }
 
     Scaffold(
+        containerColor = colors.surface,
         topBar = {
             TopAppBar(
                 title = { Text(if (isEditing) "Edit Medicine" else "Add Medicine", fontWeight = FontWeight.Bold) },
@@ -63,300 +107,190 @@ fun AddMedicineScreen(
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
-                }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.surface)
             )
         }
-    ) { paddingValues ->
+    ) { padding ->
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-
-            // ── Medicine Info ─────────────────────────────────────────────────
-            SectionCard(title = "Medicine Info") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SectionTitle("Medicine")
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Medicine Name") },
-                    placeholder = { Text("e.g. Amoxicillin") },
+                    label = { Text("Medicine name") },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Words
-                    ),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(modifier = Modifier.height(12.dp))
                 OutlinedTextField(
                     value = dosage,
                     onValueChange = { dosage = it },
-                    label = { Text("Dosage") },
-                    placeholder = { Text("e.g. 1 tablet, 5ml") },
+                    label = { Text("Dose per reminder") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-
-            // ── Frequency ─────────────────────────────────────────────────────
-            SectionCard(title = "Frequency") {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionTitle("Schedule")
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    val selectedColors = SegmentedButtonDefaults.colors(
+                        activeContainerColor = colors.primaryContainer,
+                        activeContentColor = colors.onPrimaryContainer,
+                        inactiveContainerColor = colors.surfaceContainer
+                    )
                     SegmentedButton(
-                        selected = frequencyType == FrequencyType.DAILY,
+                        selected = daily,
                         onClick = {
-                            frequencyType = FrequencyType.DAILY
-                            while (reminderTimes.size > timesPerDay) reminderTimes.removeAt(reminderTimes.lastIndex)
-                            while (reminderTimes.size < timesPerDay) reminderTimes.add("08:00")
+                            if (!daily && dailySlots.all { it.isEmpty() } && intervalSlot.isNotEmpty()) {
+                                dailySlots = arrayListOf(intervalSlot)
+                            }
+                            daily = true
                         },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                        shape = SegmentedButtonDefaults.itemShape(0, 2),
+                        colors = selectedColors,
                         label = { Text("Daily") }
                     )
                     SegmentedButton(
-                        selected = frequencyType == FrequencyType.EVERY_N_DAYS,
+                        selected = !daily,
                         onClick = {
-                            frequencyType = FrequencyType.EVERY_N_DAYS
-                            while (reminderTimes.size > 1) reminderTimes.removeAt(reminderTimes.lastIndex)
-                            if (reminderTimes.isEmpty()) reminderTimes.add("08:00")
+                            if (daily && intervalSlot.isEmpty()) intervalSlot = dailySlots.firstOrNull().orEmpty()
+                            daily = false
                         },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                        label = { Text("Every N Days") }
+                        shape = SegmentedButtonDefaults.itemShape(1, 2),
+                        colors = selectedColors,
+                        label = { Text("Every X days") }
                     )
                 }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                if (frequencyType == FrequencyType.DAILY) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Times per day", style = MaterialTheme.typography.bodyMedium)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = {
-                                    if (timesPerDay > 1) {
-                                        timesPerDay--
-                                        if (reminderTimes.size > timesPerDay)
-                                            reminderTimes.removeAt(reminderTimes.lastIndex)
-                                    }
-                                },
-                                enabled = timesPerDay > 1
-                            ) {
-                                Icon(Icons.Default.Remove, contentDescription = "Decrease")
-                            }
-                            Text(
-                                text = "$timesPerDay",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.widthIn(min = 32.dp)
-                            )
-                            IconButton(
-                                onClick = {
-                                    if (timesPerDay < 4) {
-                                        timesPerDay++
-                                        reminderTimes.add("12:00")
-                                    }
-                                },
-                                enabled = timesPerDay < 4
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = "Increase")
-                            }
+                if (!daily) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Repeat every $intervalDays days", Modifier.weight(1f))
+                        IconButton(onClick = { intervalDays-- }, enabled = intervalDays > 2) {
+                            Icon(Icons.Default.Remove, contentDescription = "Fewer days between reminders")
+                        }
+                        IconButton(onClick = { intervalDays++ }, enabled = intervalDays < MAX_INTERVAL_DAYS) {
+                            Icon(Icons.Default.Add, contentDescription = "More days between reminders")
                         }
                     }
-                } else {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Every how many days?", style = MaterialTheme.typography.bodyMedium)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = { if (intervalDays > 2) intervalDays-- },
-                                enabled = intervalDays > 2
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionTitle("Reminder times")
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer)
+                ) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                        slots.forEachIndexed { index, slot ->
+                            val isDuplicate = index in validation.duplicateIndices
+                            val time = runCatching { LocalTime.parse(slot).format(timeFormat) }.getOrNull()
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Default.Remove, contentDescription = "Decrease")
+                                Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text("Reminder ${index + 1}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                OutlinedButton(
+                                    onClick = { editingTime = index },
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = if (isDuplicate) colors.error else colors.onSurface
+                                    )
+                                ) { Text(time ?: "Choose time") }
+                                if (daily && slots.size > 1) {
+                                    IconButton(onClick = { dailySlots = ArrayList(dailySlots).also { it.removeAt(index) } }) {
+                                        Icon(Icons.Default.Remove, contentDescription = "Remove reminder ${index + 1}")
+                                    }
+                                }
                             }
-                            Text(
-                                text = "$intervalDays",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.widthIn(min = 32.dp)
-                            )
-                            IconButton(
-                                onClick = { if (intervalDays < 14) intervalDays++ }
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = "Increase")
+                            if (isDuplicate) {
+                                Text("This time is already used.", color = colors.error, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        if (daily && slots.size < MAX_TIMES_PER_DAY) {
+                            HorizontalDivider(Modifier.padding(top = 4.dp))
+                            TextButton(onClick = { dailySlots = ArrayList(dailySlots + "") }) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.width(7.dp))
+                                Text("Add time")
                             }
                         }
                     }
                 }
             }
-
-            // ── Reminder Times ────────────────────────────────────────────────
-            SectionCard(title = "Reminder Times") {
-                reminderTimes.forEachIndexed { index, time ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(
-                            Icons.Default.Schedule,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = "Reminder ${index + 1}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedButton(onClick = { showTimePickerForIndex = index }) {
-                            Text(formatTimeTo12h(time))
-                        }
-                    }
-                    if (index < reminderTimes.lastIndex) {
-                        Spacer(modifier = Modifier.height(8.dp))
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(19.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (preview == null) colors.surfaceContainer else colors.primaryContainer,
+                    contentColor = if (preview == null) colors.onSurface else colors.onPrimaryContainer
+                )
+            ) {
+                Row(
+                    Modifier.padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("Next reminder", style = MaterialTheme.typography.labelLarge)
+                        Text(previewLabel, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
-
-            // ── Save Button ───────────────────────────────────────────────────
             Button(
                 onClick = {
-                    if (isFormValid) {
-                        val times = if (frequencyType == FrequencyType.DAILY) timesPerDay else 1
-                        val interval = if (frequencyType == FrequencyType.EVERY_N_DAYS) intervalDays else 1
-                        val joinedTimes = reminderTimes.joinToString(",")
-                        val existing = original
-                        if (existing != null) {
-                            // copy() keeps id, isActive and createdAt (the EVERY_N_DAYS anchor)
-                            viewModel.updateMedicine(
-                                existing,
-                                existing.copy(
-                                    name = name.trim(),
-                                    dosage = dosage.trim(),
-                                    frequencyType = frequencyType,
-                                    timesPerDay = times,
-                                    intervalDays = interval,
-                                    reminderTimes = joinedTimes
-                                )
-                            )
-                        } else {
-                            viewModel.addMedicine(
-                                Medicine(
-                                    name = name.trim(),
-                                    dosage = dosage.trim(),
-                                    frequencyType = frequencyType,
-                                    timesPerDay = times,
-                                    intervalDays = interval,
-                                    reminderTimes = joinedTimes
-                                )
-                            )
+                    if (canSave) {
+                        val saved = makeMedicine(ZonedDateTime.now())
+                        if (saved != null) {
+                            val existing = original
+                            if (existing != null) viewModel.updateMedicine(existing, saved)
+                            else viewModel.addMedicine(saved)
+                            onNavigateBack()
                         }
-                        onNavigateBack()
                     }
                 },
-                enabled = isFormValid,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
+                enabled = canSave,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) {
-                Text(if (isEditing) "Save Changes" else "Save Medicine", style = MaterialTheme.typography.labelLarge)
+                Text(if (isEditing) "Save changes" else "Save medicine")
             }
-
-            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 
-    // Time Picker Dialog
-    showTimePickerForIndex?.let { index ->
-        val currentTime = reminderTimes.getOrElse(index) { "08:00" }
-        val parts = currentTime.split(":")
-        val initialHour = parts.getOrNull(0)?.toIntOrNull() ?: 8
-        val initialMinute = parts.getOrNull(1)?.toIntOrNull() ?: 0
-
-        val timePickerState = rememberTimePickerState(
-            initialHour = initialHour,
-            initialMinute = initialMinute,
-            is24Hour = false
+    editingTime?.let { index ->
+        val current = slots.getOrNull(index)?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+        val picker = rememberTimePickerState(
+            initialHour = current?.hour ?: 8,
+            initialMinute = current?.minute ?: 0,
+            is24Hour = is24Hour
         )
-
         AlertDialog(
-            onDismissRequest = { showTimePickerForIndex = null },
-            title = { Text("Select Time") },
-            text = {
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    TimePicker(state = timePickerState)
-                }
-            },
+            onDismissRequest = { editingTime = null },
+            title = { Text("Select time") },
+            text = { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { TimePicker(picker) } },
             confirmButton = {
                 TextButton(onClick = {
-                    val h = "%02d".format(timePickerState.hour)
-                    val m = "%02d".format(timePickerState.minute)
-                    reminderTimes[index] = "$h:$m"
-                    showTimePickerForIndex = null
-                }) { Text("OK") }
+                    val time = LocalTime.of(picker.hour, picker.minute).toString()
+                    if (daily && index in dailySlots.indices) {
+                        dailySlots = ArrayList(dailySlots).also { it[index] = time }
+                    } else if (!daily) {
+                        intervalSlot = time
+                    }
+                    editingTime = null
+                }) { Text("Set time") }
             },
-            dismissButton = {
-                TextButton(onClick = { showTimePickerForIndex = null }) {
-                    Text("Cancel")
-                }
-            }
+            dismissButton = { TextButton(onClick = { editingTime = null }) { Text("Cancel") } }
         )
     }
 }
-
-
 
 @Composable
-private fun SectionCard(
-    title: String,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    Column {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(bottom = 8.dp)
-        )
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-            )
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                content = content
-            )
-        }
-    }
-}
-
-private fun formatTimeTo12h(time: String): String {
-    return try {
-        val parts = time.split(":")
-        val hour = parts[0].toInt()
-        val minute = parts[1].toInt()
-        val amPm = if (hour < 12) "AM" else "PM"
-        val h = when {
-            hour == 0 -> 12
-            hour > 12 -> hour - 12
-            else -> hour
-        }
-        "%d:%02d %s".format(h, minute, amPm)
-    } catch (e: Exception) {
-        time
-    }
+private fun SectionTitle(title: String) {
+    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
 }

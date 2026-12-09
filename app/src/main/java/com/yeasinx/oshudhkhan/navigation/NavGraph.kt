@@ -55,7 +55,8 @@ fun MedicineNavGraph(
                         launchSingleTop = true
                         restoreState = true
                     }
-                }
+                },
+                onAddMedicine = { navController.navigate(Screen.AddMedicine.ADD) }
             )
         }
         composable(Screen.MedicineList.route) {
