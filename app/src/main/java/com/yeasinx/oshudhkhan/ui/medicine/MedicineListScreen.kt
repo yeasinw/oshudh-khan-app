@@ -1,22 +1,32 @@
 package com.yeasinx.oshudhkhan.ui.medicine
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MedicalServices
 import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.yeasinx.oshudhkhan.data.local.Medicine
-import com.yeasinx.oshudhkhan.notification.NotificationHelper
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MedicineListScreen(
     viewModel: MedicineViewModel,
@@ -24,111 +34,101 @@ fun MedicineListScreen(
     onEditMedicine: (Medicine) -> Unit
 ) {
     val medicines by viewModel.medicine.collectAsState()
-    var medicineToDelete by remember { mutableStateOf<Medicine?>(null) }
+    val sections = remember(medicines) { medicines.toMedicineSections() }
+    var medicineToDeleteId by rememberSaveable { mutableStateOf<Int?>(null) }
+    val colors = MaterialTheme.colorScheme
+    val is24Hour = DateFormat.is24HourFormat(LocalContext.current)
+    val locale = Locale.getDefault()
+    val timeFormat = remember(is24Hour, locale) {
+        DateTimeFormatter.ofPattern(if (is24Hour) "HH:mm" else "h:mm a", locale)
+    }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
+    Scaffold(containerColor = colors.surface) { padding ->
+        LazyColumn(
+            Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(start = 20.dp, top = 16.dp, end = 20.dp, bottom = bottomPadding),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item(key = "title") {
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(
+                        "My Medicines",
+                        modifier = Modifier.semantics { heading() },
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (medicines.isNotEmpty()) {
                         Text(
-                            text = "My Medicines",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
+                            "${sections.active.size} active · ${sections.paused.size} paused",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant
                         )
-                        if (medicines.isNotEmpty()) {
-                            Text(
-                                text = "${medicines.count { it.isActive }} active reminder(s)",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                    }
+                }
+            }
+
+            if (medicines.isEmpty()) {
+                item(key = "empty") {
+                    Card(
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer)
+                    ) {
+                        Row(
+                            Modifier.padding(16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.MedicalServices, contentDescription = null, tint = colors.primary)
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("No medicines yet", style = MaterialTheme.typography.titleMedium)
+                                Text("Tap + below to add your first medicine.", style = MaterialTheme.typography.bodyMedium)
+                            }
                         }
                     }
                 }
-            )
-        },
-    ) { paddingValues ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            if (medicines.isEmpty()) {
-                // Empty state
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.MedicalServices,
-                        contentDescription = null,
-                        modifier = Modifier.size(80.dp),
-                        tint = MaterialTheme.colorScheme.outline
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = "No medicines yet",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Tap + below to add your first medicine.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.outline,
-                        textAlign = TextAlign.Center
-                    )
-                }
             } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 16.dp,
-                        bottom = bottomPadding
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(
-                        items = medicines,
-                        key = { it.id }
-                    ) { medicine ->
-                        MedicineCard(
-                            medicine = medicine,
-                            onToggleActive = { viewModel.toggleActive(it) },
-                            onEdit = onEditMedicine,
-                            onDelete = { medicineToDelete = it }
-                        )
+                listOf("Active" to sections.active, "Paused" to sections.paused).forEach { (label, group) ->
+                    if (group.isNotEmpty()) {
+                        item(key = "group-$label") {
+                            Text(
+                                label,
+                                modifier = Modifier.padding(top = 10.dp).semantics { heading() },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        items(group, key = { it.id }) { medicine ->
+                            MedicineCard(
+                                medicine = medicine,
+                                schedule = scheduleText(medicine, timeFormat),
+                                onToggleActive = viewModel::toggleActive,
+                                onEdit = onEditMedicine,
+                                onDelete = { medicineToDeleteId = it.id }
+                            )
+                        }
                     }
                 }
             }
         }
     }
 
-    // Delete confirmation dialog
-    medicineToDelete?.let { medicine ->
+    medicines.firstOrNull { it.id == medicineToDeleteId }?.let { medicine ->
         AlertDialog(
-            onDismissRequest = { medicineToDelete = null },
-            title = { Text("Delete Medicine") },
-            text = { Text("Are you sure you want to delete \"${medicine.name}\"? All reminders will be cancelled.") },
+            onDismissRequest = { medicineToDeleteId = null },
+            title = { Text("Delete medicine?") },
+            text = { Text("Delete “${medicine.name}”? Its reminders will be cancelled.") },
             confirmButton = {
                 TextButton(
                     onClick = {
                         viewModel.deleteMedicine(medicine)
-                        medicineToDelete = null
+                        medicineToDeleteId = null
                     },
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
-                    )
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.error)
                 ) { Text("Delete") }
             },
             dismissButton = {
-                TextButton(onClick = { medicineToDelete = null }) {
-                    Text("Cancel")
-                }
+                TextButton(onClick = { medicineToDeleteId = null }) { Text("Cancel") }
             }
         )
     }
