@@ -63,8 +63,12 @@ fun FloatingBottomNavBar(
     val backStackEntry = navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry.value?.destination?.route
 
-    // Hide bottom nav on full-screen forms (add/edit medicine, sign in)
-    if (currentRoute == Screen.AddMedicine.route || currentRoute == Screen.SignIn.route) {
+    // Full-screen destinations have their own Back action.
+    if (
+        currentRoute == Screen.AddMedicine.route ||
+        currentRoute == Screen.SignIn.route ||
+        currentRoute == Screen.TodayDoses.route
+    ) {
         return
     }
 

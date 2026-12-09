@@ -19,10 +19,12 @@ import com.yeasinx.oshudhkhan.ui.medicine.AddMedicineScreen
 import com.yeasinx.oshudhkhan.ui.medicine.MedicineListScreen
 
 import com.yeasinx.oshudhkhan.ui.home.HomeScreen
+import com.yeasinx.oshudhkhan.ui.home.TodayDosesScreen
 import com.yeasinx.oshudhkhan.ui.profile.ProfileScreen
 
 sealed class Screen(val route: String) {
     object Home : Screen("home")
+    object TodayDoses : Screen("today_doses")
     object MedicineList : Screen("medicine_list")
     object AddMedicine : Screen("add_medicine?medicineId={medicineId}") {
         const val ADD = "add_medicine"
@@ -56,8 +58,12 @@ fun MedicineNavGraph(
                         restoreState = true
                     }
                 },
-                onAddMedicine = { navController.navigate(Screen.AddMedicine.ADD) }
+                onAddMedicine = { navController.navigate(Screen.AddMedicine.ADD) },
+                onSeeAllDoses = { navController.navigate(Screen.TodayDoses.route) { launchSingleTop = true } }
             )
+        }
+        composable(Screen.TodayDoses.route) {
+            TodayDosesScreen(viewModel = homeViewModel, onBack = { navController.popBackStack() })
         }
         composable(Screen.MedicineList.route) {
             MedicineListScreen(
