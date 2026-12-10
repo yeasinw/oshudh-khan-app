@@ -1,15 +1,14 @@
 package com.yeasinx.oshudhkhan.navigation
 
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.Dp
-import androidx.navigation.NavController
-import androidx.navigation.NavHost
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
-import androidx.navigation.navigation
 import com.yeasinx.oshudhkhan.ui.auth.AuthViewModel
 import com.yeasinx.oshudhkhan.ui.auth.SignInScreen
 import com.yeasinx.oshudhkhan.ui.home.HomeViewModel
@@ -19,12 +18,17 @@ import com.yeasinx.oshudhkhan.ui.medicine.AddMedicineScreen
 import com.yeasinx.oshudhkhan.ui.medicine.MedicineListScreen
 
 import com.yeasinx.oshudhkhan.ui.home.HomeScreen
+import com.yeasinx.oshudhkhan.ui.home.CompletedDosesScreen
+import com.yeasinx.oshudhkhan.ui.home.ScheduledDosesScreen
 import com.yeasinx.oshudhkhan.ui.home.TodayDosesScreen
+import com.yeasinx.oshudhkhan.ui.home.rememberMarkTaken
 import com.yeasinx.oshudhkhan.ui.profile.ProfileScreen
 
 sealed class Screen(val route: String) {
     object Home : Screen("home")
     object TodayDoses : Screen("today_doses")
+    object ScheduledDoses : Screen("scheduled_doses")
+    object CompletedDoses : Screen("completed_doses")
     object MedicineList : Screen("medicine_list")
     object AddMedicine : Screen("add_medicine?medicineId={medicineId}") {
         const val ADD = "add_medicine"
@@ -43,6 +47,8 @@ fun MedicineNavGraph(
     authViewModel: AuthViewModel,
     bottomPadding: Dp
 ) {
+    val doseSnackbar = remember { SnackbarHostState() }
+    val markTaken = rememberMarkTaken(homeViewModel, doseSnackbar)
     NavHost(
         navController = navController,
         startDestination = Screen.Home.route
@@ -51,6 +57,8 @@ fun MedicineNavGraph(
             HomeScreen(
                 viewModel = homeViewModel,
                 bottomPadding = bottomPadding,
+                snackbar = doseSnackbar,
+                onMarkTaken = markTaken,
                 onSetUpProfile = {
                     navController.navigate(Screen.Profile.route) {
                         popUpTo(Screen.Home.route) { saveState = true }
@@ -59,11 +67,19 @@ fun MedicineNavGraph(
                     }
                 },
                 onAddMedicine = { navController.navigate(Screen.AddMedicine.ADD) },
-                onSeeAllDoses = { navController.navigate(Screen.TodayDoses.route) { launchSingleTop = true } }
+                onToday = { navController.navigate(Screen.TodayDoses.route) { launchSingleTop = true } },
+                onScheduled = { navController.navigate(Screen.ScheduledDoses.route) { launchSingleTop = true } },
+                onCompleted = { navController.navigate(Screen.CompletedDoses.route) { launchSingleTop = true } }
             )
         }
         composable(Screen.TodayDoses.route) {
-            TodayDosesScreen(viewModel = homeViewModel, onBack = { navController.popBackStack() })
+            TodayDosesScreen(homeViewModel, doseSnackbar, markTaken, onBack = { navController.popBackStack() })
+        }
+        composable(Screen.ScheduledDoses.route) {
+            ScheduledDosesScreen(homeViewModel, doseSnackbar, onBack = { navController.popBackStack() })
+        }
+        composable(Screen.CompletedDoses.route) {
+            CompletedDosesScreen(homeViewModel, doseSnackbar, onBack = { navController.popBackStack() })
         }
         composable(Screen.MedicineList.route) {
             MedicineListScreen(

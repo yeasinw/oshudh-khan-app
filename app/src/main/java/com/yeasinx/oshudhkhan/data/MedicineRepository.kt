@@ -46,8 +46,13 @@ class MedicineRepository(
 
     suspend fun getActiveMedicines(): List<Medicine> = dao.getActiveMedicines()
 
-    fun doseLogsBetween(from: LocalDate, to: LocalDate): Flow<List<DoseLog>> =
-        doseLogDao.logsBetween(from.toString(), to.toString())
+    fun homeLogs(
+        from: LocalDate,
+        to: LocalDate,
+        firstLoggedAt: Long,
+        afterLastLoggedAt: Long
+    ): Flow<List<DoseLog>> =
+        doseLogDao.homeLogs(from.toString(), to.toString(), firstLoggedAt, afterLastLoggedAt)
 
     suspend fun isTaken(medicineId: Int, date: LocalDate, time: LocalTime): Boolean =
         doseLogDao.exists(medicineId, date.toString(), time.toString())

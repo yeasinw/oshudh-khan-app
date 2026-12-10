@@ -67,7 +67,9 @@ fun FloatingBottomNavBar(
     if (
         currentRoute == Screen.AddMedicine.route ||
         currentRoute == Screen.SignIn.route ||
-        currentRoute == Screen.TodayDoses.route
+        currentRoute == Screen.TodayDoses.route ||
+        currentRoute == Screen.ScheduledDoses.route ||
+        currentRoute == Screen.CompletedDoses.route
     ) {
         return
     }
