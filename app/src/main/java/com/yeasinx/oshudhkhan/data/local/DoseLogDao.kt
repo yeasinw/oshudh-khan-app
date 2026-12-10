@@ -14,8 +14,16 @@ interface DoseLogDao {
     @Query("SELECT EXISTS(SELECT 1 FROM dose_logs WHERE medicineId = :medicineId AND date = :date AND time = :time)")
     suspend fun exists(medicineId: Int, date: String, time: String): Boolean
 
-    @Query("SELECT * FROM dose_logs WHERE date BETWEEN :from AND :to")
-    fun logsBetween(from: String, to: String): Flow<List<DoseLog>>
+    @Query(
+        "SELECT * FROM dose_logs WHERE (date BETWEEN :from AND :to) " +
+            "OR (takenAt >= :firstLoggedAt AND takenAt < :afterLastLoggedAt)"
+    )
+    fun homeLogs(
+        from: String,
+        to: String,
+        firstLoggedAt: Long,
+        afterLastLoggedAt: Long
+    ): Flow<List<DoseLog>>
 
     @Query("SELECT * FROM dose_logs")
     suspend fun getAll(): List<DoseLog>
