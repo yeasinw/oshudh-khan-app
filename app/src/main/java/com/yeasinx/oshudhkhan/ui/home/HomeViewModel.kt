@@ -6,7 +6,6 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.yeasinx.oshudhkhan.data.DoseSchedule
 import com.yeasinx.oshudhkhan.data.MedicineRepository
-import com.yeasinx.oshudhkhan.data.ScheduledReminder
 import com.yeasinx.oshudhkhan.data.UserRepository
 import com.yeasinx.oshudhkhan.data.local.DoseLog
 import com.yeasinx.oshudhkhan.data.local.Medicine
@@ -39,8 +38,6 @@ data class TodayDose(
     val taken get() = takenAt != null
 }
 
-data class UpcomingDose(val medicine: Medicine, val reminder: ScheduledReminder)
-
 data class HomeUiState(
     val now: ZonedDateTime = ZonedDateTime.now(),
     val isLoading: Boolean = true,
@@ -49,7 +46,8 @@ data class HomeUiState(
     val hasActiveMedicines: Boolean = false,
     val week: List<DaySummary> = emptyList(),
     val today: List<TodayDose> = emptyList(),
-    val next: UpcomingDose? = null
+    val scheduled: Map<LocalDate, List<ScheduledDose>> = emptyMap(),
+    val completed: Map<LocalDate, List<CompletedDose>> = emptyMap()
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -60,20 +58,27 @@ class HomeViewModel(
 ) : ViewModel() {
     private val sharing = SharingStarted.WhileSubscribed(5_000)
     private val clock = reminderClock().stateIn(viewModelScope, sharing, ZonedDateTime.now())
-    private val history = clock.map { it.toLocalDate() }.distinctUntilChanged().flatMapLatest { date ->
-        medicineRepository.doseLogsBetween(date.minusDays(6), date).map { date to it }
-    }
+    private val history = clock
+        .map { HomeLogWindow(it.toLocalDate(), it.zone) }
+        .distinctUntilChanged()
+        .flatMapLatest { window ->
+            medicineRepository.homeLogs(
+                from = window.firstDay,
+                to = window.today,
+                firstLoggedAt = window.firstLoggedAt,
+                afterLastLoggedAt = window.afterLastLoggedAt
+            ).map { window to it }
+        }
 
     val uiState: StateFlow<HomeUiState> = combine(
         userRepository.profile,
         medicineRepository.allMedicine,
         clock,
         history
-    ) { profile, medicines, now, (historyDate, logs) ->
+    ) { profile, medicines, now, (window, logs) ->
         val today = now.toLocalDate()
-        if (historyDate != today) return@combine null
+        if (window != HomeLogWindow(today, now.zone)) return@combine null
         val takenAtByKey = logs.associate { it.key() to it.takenAt }
-        val weekStart = today.minusDays(6)
         val countByDate = logs.groupingBy { it.date }.eachCount()
         val doses = medicines.flatMap { medicine ->
             val times = DoseSchedule.reminderTimes(medicine)
@@ -87,23 +92,19 @@ class HomeViewModel(
                 )
             }
         }.sortedBy { it.time }
-        val next = medicines.mapNotNull { medicine ->
-            DoseSchedule.nextReminder(medicine, now) { date, time ->
-                takenAtByKey.containsKey(Triple(medicine.id, date.toString(), time.toString()))
-            }?.let { UpcomingDose(medicine, it) }
-        }.minByOrNull { it.reminder.at.toInstant() }
         HomeUiState(
             now = now,
             isLoading = false,
             hasProfile = profile.name.isNotBlank(),
             hasMedicines = medicines.isNotEmpty(),
             hasActiveMedicines = medicines.any { it.isActive },
-            week = (0L..6L).map { offset ->
-                val date = weekStart.plusDays(offset)
+            week = (0L until DASHBOARD_WINDOW_DAYS).map { offset ->
+                val date = window.firstDay.plusDays(offset)
                 DaySummary(date, countByDate[date.toString()] ?: 0)
             },
             today = doses,
-            next = next
+            scheduled = scheduledDays(medicines, today, now.zone),
+            completed = completedDays(medicines, logs, window)
         )
     }.filterNotNull().stateIn(viewModelScope, sharing, HomeUiState())
 

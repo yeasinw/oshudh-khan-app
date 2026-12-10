@@ -11,6 +11,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import java.time.format.DateTimeFormatter
@@ -33,51 +35,93 @@ internal fun rememberMarkTaken(viewModel: HomeViewModel, snackbar: SnackbarHostS
     }
 }
 
+
 @Composable
-internal fun DoseRows(
-    doses: List<TodayDose>,
-    timeFormat: DateTimeFormatter,
-    onMarkTaken: (TodayDose) -> Unit
-) {
+internal fun DoseSection(title: String, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        content()
+    }
+}
+
+@Composable
+internal fun DoseListCard(content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        color = colors.surfaceContainer,
+        color = colors.surfaceContainerLow,
         border = BorderStroke(1.dp, colors.outlineVariant)
     ) {
-        Column {
-            doses.forEachIndexed { index, dose ->
-                if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(dose.medicine.name, style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "${dose.time.format(timeFormat)} · ${dose.medicine.dosage}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant
-                        )
-                    }
-                    if (dose.taken) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(Icons.Default.Check, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
-                            Text("Taken", style = MaterialTheme.typography.labelLarge, color = colors.primary)
-                        }
-                    } else {
-                        OutlinedButton(
-                            onClick = { onMarkTaken(dose) },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                        ) { Text("Mark taken") }
-                    }
+        Column(content = content)
+    }
+}
+
+@Composable
+internal fun PendingDoseRow(
+    dose: TodayDose,
+    timeFormat: DateTimeFormatter,
+    filledAction: Boolean,
+    onMarkTaken: ((TodayDose) -> Unit)?
+) {
+    val action: (@Composable () -> Unit)? = onMarkTaken?.let { mark ->
+        {
+            if (filledAction) {
+                Button(onClick = { mark(dose) }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Mark taken")
+                }
+            } else {
+                OutlinedButton(onClick = { mark(dose) }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                    Text("Mark taken")
                 }
             }
         }
+    }
+    DashboardDoseRow(
+        name = dose.medicine.name,
+        detail = doseDetail(dose.time.format(timeFormat), dose.medicine.dosage),
+        action = action
+    )
+}
+
+internal fun doseDetail(time: String, dosage: String): String =
+    if (dosage.isBlank()) time else "$time · $dosage"
+
+@Composable
+internal fun DashboardDoseRow(
+    name: String,
+    detail: String,
+    action: (@Composable () -> Unit)? = null
+) {
+    val content: @Composable () -> Unit = {
+        Text(name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    val row = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 14.dp, vertical = 8.dp)
+    if (action != null && LocalDensity.current.fontScale > 1.4f) {
+        Column(row, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            content()
+            action()
+        }
+    } else {
+        Row(
+            row,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) { content() }
+            action?.invoke()
+        }
+    }
+}
+
+@Composable
+internal fun TakenLabel() {
+    val tint = MaterialTheme.colorScheme.primary
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Icon(Icons.Default.Check, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
+        Text("Taken", style = MaterialTheme.typography.labelLarge, color = tint)
     }
 }
