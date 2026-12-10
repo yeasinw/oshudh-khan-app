@@ -55,7 +55,11 @@ internal fun HomeScreen(
         ) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("Oshudh Khan", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = state.greeting,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
                     Text(
                         date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)),
                         style = MaterialTheme.typography.bodyMedium,
