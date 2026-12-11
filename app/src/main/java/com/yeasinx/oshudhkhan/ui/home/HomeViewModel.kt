@@ -41,14 +41,27 @@ data class TodayDose(
 data class HomeUiState(
     val now: ZonedDateTime = ZonedDateTime.now(),
     val isLoading: Boolean = true,
-    val hasProfile: Boolean = false,
+    val profileName: String = "",
     val hasMedicines: Boolean = false,
     val hasActiveMedicines: Boolean = false,
     val week: List<DaySummary> = emptyList(),
     val today: List<TodayDose> = emptyList(),
     val scheduled: Map<LocalDate, List<ScheduledDose>> = emptyMap(),
     val completed: Map<LocalDate, List<CompletedDose>> = emptyMap()
-)
+) {
+    val hasProfile: Boolean get() = profileName.isNotBlank()
+
+    val greeting: String
+        get() {
+            val salutation = when (now.hour) {
+                in 5..11 -> "Good morning"
+                in 12..16 -> "Good afternoon"
+                in 17..20 -> "Good evening"
+                else -> "Good night"
+            }
+            return if (hasProfile) "$salutation, ${profileName.trim()}" else salutation
+        }
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModel(
@@ -95,7 +108,7 @@ class HomeViewModel(
         HomeUiState(
             now = now,
             isLoading = false,
-            hasProfile = profile.name.isNotBlank(),
+            profileName = profile.name,
             hasMedicines = medicines.isNotEmpty(),
             hasActiveMedicines = medicines.any { it.isActive },
             week = (0L until DASHBOARD_WINDOW_DAYS).map { offset ->
