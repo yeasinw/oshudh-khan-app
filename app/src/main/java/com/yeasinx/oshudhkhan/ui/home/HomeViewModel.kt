@@ -1,12 +1,14 @@
 package com.yeasinx.oshudhkhan.ui.home
 
 import android.content.Context
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.yeasinx.oshudhkhan.data.DoseSchedule
 import com.yeasinx.oshudhkhan.data.MedicineRepository
 import com.yeasinx.oshudhkhan.data.UserRepository
+import com.yeasinx.oshudhkhan.data.WhatsNewRepository
 import com.yeasinx.oshudhkhan.data.local.DoseLog
 import com.yeasinx.oshudhkhan.data.local.Medicine
 import com.yeasinx.oshudhkhan.data.local.remindersEndedOn
@@ -23,6 +25,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.io.IOException
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZonedDateTime
@@ -71,6 +74,9 @@ class HomeViewModel(
     private val appContext: Context
 ) : ViewModel() {
     private val sharing = SharingStarted.WhileSubscribed(5_000)
+    private val whatsNew = WhatsNewRepository(appContext)
+    internal val showWhatsNew = whatsNew.isVisible(REMINDER_END_DATES_NOTICE)
+        .stateIn(viewModelScope, sharing, false)
     private val clock = reminderClock().stateIn(viewModelScope, sharing, ZonedDateTime.now())
     private val history = clock
         .map { HomeLogWindow(it.toLocalDate(), it.zone) }
@@ -121,6 +127,16 @@ class HomeViewModel(
             completed = completedDays(medicines, logs, window)
         )
     }.filterNotNull().stateIn(viewModelScope, sharing, HomeUiState())
+
+    internal fun dismissWhatsNew() {
+        viewModelScope.launch {
+            try {
+                whatsNew.dismiss(REMINDER_END_DATES_NOTICE)
+            } catch (error: IOException) {
+                Log.w("HomeViewModel", "Could not dismiss What's new", error)
+            }
+        }
+    }
 
     fun markTaken(dose: TodayDose) {
         viewModelScope.launch {

@@ -12,6 +12,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -20,6 +23,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.yeasinx.oshudhkhan.ui.reminderTimeFormat
+import com.yeasinx.oshudhkhan.update.AppVersion
+import com.yeasinx.oshudhkhan.update.HomeUpdateBanner
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.temporal.ChronoUnit
@@ -32,11 +37,16 @@ internal fun HomeScreen(
     onMarkTaken: (TodayDose) -> Unit,
     onSetUpProfile: () -> Unit,
     onAddMedicine: () -> Unit,
+    updateVersion: AppVersion?,
+    onViewUpdate: () -> Unit,
+    onLaterUpdate: (AppVersion) -> Unit,
     onToday: () -> Unit,
     onScheduled: () -> Unit,
     onCompleted: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
+    val showNotice by viewModel.showWhatsNew.collectAsState()
+    var showNoticeSheet by rememberSaveable { mutableStateOf(false) }
     val timeFormat = reminderTimeFormat()
     val date = state.now.toLocalDate()
     val minute = state.now.toLocalTime().truncatedTo(ChronoUnit.MINUTES)
@@ -80,39 +90,54 @@ internal fun HomeScreen(
                         onCompleted = onCompleted
                     )
                 }
-                when {
-                    quick != null -> item {
-                        val isDue = groups.due.isNotEmpty()
-                        val title = when {
-                            !isDue -> "Next dose"
-                            quick.time < minute -> "Overdue"
-                            else -> "Due now"
-                        }
-                        DoseSection(title) {
-                            DoseListCard {
-                                PendingDoseRow(
-                                    dose = quick,
-                                    timeFormat = timeFormat,
-                                    filledAction = isDue,
-                                    onMarkTaken = onMarkTaken.takeIf { isDue }
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        when {
+                            quick != null -> {
+                                val isDue = groups.due.isNotEmpty()
+                                val title = when {
+                                    !isDue -> "Next dose"
+                                    quick.time < minute -> "Overdue"
+                                    else -> "Due now"
+                                }
+                                DoseSection(title) {
+                                    DoseListCard {
+                                        PendingDoseRow(
+                                            dose = quick,
+                                            timeFormat = timeFormat,
+                                            filledAction = isDue,
+                                            onMarkTaken = onMarkTaken.takeIf { isDue }
+                                        )
+                                    }
+                                }
+                            }
+                            !state.hasMedicines -> {
+                                DoseSection("No medicines yet") {
+                                    Button(onClick = onAddMedicine) { Text("Add medicine") }
+                                }
+                            }
+                            else -> {
+                                Text(
+                                    when {
+                                        !state.hasActiveMedicines -> "No active reminders"
+                                        state.today.isNotEmpty() -> "All doses logged for today"
+                                        else -> "Nothing due today"
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.onSurfaceVariant
                                 )
                             }
                         }
-                    }
-                    !state.hasMedicines -> item {
-                        DoseSection("No medicines yet") {
-                            Button(onClick = onAddMedicine) { Text("Add medicine") }
+                        if (updateVersion != null) {
+                            HomeUpdateBanner(updateVersion, onViewUpdate, onLater = { onLaterUpdate(updateVersion) })
                         }
                     }
-                    else -> item {
-                        Text(
-                            when {
-                                !state.hasActiveMedicines -> "No active reminders"
-                                state.today.isNotEmpty() -> "All doses logged for today"
-                                else -> "Nothing due today"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.onSurfaceVariant
+                }
+                if (showNotice) {
+                    item(key = "whats-new") {
+                        WhatsNewRow(
+                            onOpen = { showNoticeSheet = true },
+                            onDismiss = viewModel::dismissWhatsNew
                         )
                     }
                 }
@@ -122,6 +147,16 @@ internal fun HomeScreen(
                 }
             }
         }
+    }
+
+    if (showNotice && showNoticeSheet) {
+        ReminderEndDatesSheet(
+            onClose = { showNoticeSheet = false },
+            onDismissNotice = {
+                showNoticeSheet = false
+                viewModel.dismissWhatsNew()
+            }
+        )
     }
 }
 
