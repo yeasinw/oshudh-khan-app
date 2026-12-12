@@ -15,7 +15,7 @@ class Converters {
 
 @Database(
     entities = [Medicine::class, DoseLog::class, Tombstone::class],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -73,13 +73,22 @@ abstract class MedicineDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // NULL in all three columns means no end date, including for existing medicines.
+                db.execSQL("ALTER TABLE `medicines` ADD COLUMN `reminderDuration_startEpochDay` INTEGER")
+                db.execSQL("ALTER TABLE `medicines` ADD COLUMN `reminderDuration_amount` INTEGER")
+                db.execSQL("ALTER TABLE `medicines` ADD COLUMN `reminderDuration_unit` TEXT")
+            }
+        }
+
         fun getDatabase(context: Context): MedicineDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
                     context.applicationContext,
                     MedicineDatabase::class.java,
                     "medicine_database"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
                 INSTANCE = instance
                 instance
             }

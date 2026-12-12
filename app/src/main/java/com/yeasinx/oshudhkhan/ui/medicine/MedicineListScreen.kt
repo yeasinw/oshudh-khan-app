@@ -24,7 +24,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.yeasinx.oshudhkhan.data.local.Medicine
+import com.yeasinx.oshudhkhan.ui.reminderClock
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Locale
 
 @Composable
@@ -34,7 +37,10 @@ fun MedicineListScreen(
     onEditMedicine: (Medicine) -> Unit
 ) {
     val medicines by viewModel.medicine.collectAsState()
-    val sections = remember(medicines) { medicines.toMedicineSections() }
+    val now by remember { reminderClock() }.collectAsState(initial = ZonedDateTime.now())
+    val today = now.toLocalDate()
+    val sections = remember(medicines, today) { medicines.toMedicineSections(today) }
+    val dateFormat = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM) }
     var medicineToDeleteId by rememberSaveable { mutableStateOf<Int?>(null) }
     val colors = MaterialTheme.colorScheme
     val is24Hour = DateFormat.is24HourFormat(LocalContext.current)
@@ -59,7 +65,10 @@ fun MedicineListScreen(
                     )
                     if (medicines.isNotEmpty()) {
                         Text(
-                            "${sections.active.size} active · ${sections.paused.size} paused",
+                            buildString {
+                                append("${sections.active.size} active · ${sections.paused.size} paused")
+                                if (sections.ended.isNotEmpty()) append(" · ${sections.ended.size} ended")
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.onSurfaceVariant
                         )
@@ -88,7 +97,10 @@ fun MedicineListScreen(
                     }
                 }
             } else {
-                listOf("Active" to sections.active, "Paused" to sections.paused).forEach { (label, group) ->
+                val groups = listOf(
+                    "Active" to sections.active, "Paused" to sections.paused, "Ended" to sections.ended
+                )
+                groups.forEach { (label, group) ->
                     if (group.isNotEmpty()) {
                         item(key = "group-$label") {
                             Text(
@@ -99,9 +111,17 @@ fun MedicineListScreen(
                             )
                         }
                         items(group, key = { it.id }) { medicine ->
+                            val durationEnd = medicine.reminderDuration?.endDate
+                            val ended = durationEnd?.isBefore(today) == true
+                            val schedule = when {
+                                ended -> "Reminders ended ${durationEnd.format(dateFormat)}"
+                                durationEnd != null -> "${scheduleText(medicine, timeFormat)} · Through ${durationEnd.format(dateFormat)}"
+                                else -> scheduleText(medicine, timeFormat)
+                            }
                             MedicineCard(
                                 medicine = medicine,
-                                schedule = scheduleText(medicine, timeFormat),
+                                schedule = schedule,
+                                ended = ended,
                                 onToggleActive = viewModel::toggleActive,
                                 onEdit = onEditMedicine,
                                 onDelete = { medicineToDeleteId = it.id }

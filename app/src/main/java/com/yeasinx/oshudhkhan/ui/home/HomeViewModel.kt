@@ -9,6 +9,7 @@ import com.yeasinx.oshudhkhan.data.MedicineRepository
 import com.yeasinx.oshudhkhan.data.UserRepository
 import com.yeasinx.oshudhkhan.data.local.DoseLog
 import com.yeasinx.oshudhkhan.data.local.Medicine
+import com.yeasinx.oshudhkhan.data.local.remindersEndedOn
 import com.yeasinx.oshudhkhan.notification.AlarmScheduler
 import com.yeasinx.oshudhkhan.notification.NotificationHelper
 import com.yeasinx.oshudhkhan.ui.reminderClock
@@ -110,7 +111,7 @@ class HomeViewModel(
             isLoading = false,
             profileName = profile.name,
             hasMedicines = medicines.isNotEmpty(),
-            hasActiveMedicines = medicines.any { it.isActive },
+            hasActiveMedicines = medicines.any { it.isActive && !it.remindersEndedOn(today) },
             week = (0L until DASHBOARD_WINDOW_DAYS).map { offset ->
                 val date = window.firstDay.plusDays(offset)
                 DaySummary(date, countByDate[date.toString()] ?: 0)

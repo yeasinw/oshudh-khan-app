@@ -3,13 +3,20 @@ package com.yeasinx.oshudhkhan.ui.medicine
 import com.yeasinx.oshudhkhan.data.DoseSchedule
 import com.yeasinx.oshudhkhan.data.local.FrequencyType
 import com.yeasinx.oshudhkhan.data.local.Medicine
+import com.yeasinx.oshudhkhan.data.local.remindersEndedOn
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
-internal data class MedicineSections(val active: List<Medicine>, val paused: List<Medicine>)
+internal data class MedicineSections(
+    val active: List<Medicine>,
+    val paused: List<Medicine>,
+    val ended: List<Medicine>
+)
 
-internal fun List<Medicine>.toMedicineSections(): MedicineSections {
-    val (active, paused) = partition { it.isActive }
-    return MedicineSections(active, paused)
+internal fun List<Medicine>.toMedicineSections(today: LocalDate): MedicineSections {
+    val (ended, ongoing) = partition { it.remindersEndedOn(today) }
+    val (active, paused) = ongoing.partition { it.isActive }
+    return MedicineSections(active, paused, ended)
 }
 
 internal fun scheduleText(medicine: Medicine, timeFormat: DateTimeFormatter): String {
