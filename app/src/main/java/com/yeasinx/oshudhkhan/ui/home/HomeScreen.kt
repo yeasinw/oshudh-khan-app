@@ -12,6 +12,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -37,6 +40,8 @@ internal fun HomeScreen(
     onCompleted: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
+    val showNotice by viewModel.showWhatsNew.collectAsState()
+    var showNoticeSheet by rememberSaveable { mutableStateOf(false) }
     val timeFormat = reminderTimeFormat()
     val date = state.now.toLocalDate()
     val minute = state.now.toLocalTime().truncatedTo(ChronoUnit.MINUTES)
@@ -116,12 +121,30 @@ internal fun HomeScreen(
                         )
                     }
                 }
+                if (showNotice) {
+                    item(key = "whats-new") {
+                        WhatsNewRow(
+                            onOpen = { showNoticeSheet = true },
+                            onDismiss = viewModel::dismissWhatsNew
+                        )
+                    }
+                }
                 item { WeekDoseLog(state.week, today = date) }
                 if (!state.hasProfile) {
                     item { TextButton(onClick = onSetUpProfile) { Text("Set up your profile") } }
                 }
             }
         }
+    }
+
+    if (showNotice && showNoticeSheet) {
+        ReminderEndDatesSheet(
+            onClose = { showNoticeSheet = false },
+            onDismissNotice = {
+                showNoticeSheet = false
+                viewModel.dismissWhatsNew()
+            }
+        )
     }
 }
 

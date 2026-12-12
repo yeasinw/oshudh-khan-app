@@ -1,3 +1,12 @@
 <resources>
     <string name="app_name">Oshudh Khan</string>
+
+    <string name="whats_new_title">What’s new</string>
+    <string name="whats_new_dismiss">Dismiss What’s new</string>
+    <string name="whats_new_reminder_summary">Set an end date for reminders</string>
+    <string name="whats_new_reminder_release">WHAT’S NEW · v1.0.11</string>
+    <string name="whats_new_reminder_title">Reminders can end automatically</string>
+    <string name="whats_new_reminder_steps">In Add or Edit Medicine, find Reminders end. Choose a duration in days or months, or keep No end date for ongoing reminders.</string>
+    <string name="whats_new_reminder_unchanged">Your existing reminders stay as they are unless you change them.</string>
+    <string name="whats_new_got_it">Got it</string>
 </resources>
