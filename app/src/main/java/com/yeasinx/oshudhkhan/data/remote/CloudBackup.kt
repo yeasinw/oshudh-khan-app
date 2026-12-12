@@ -13,6 +13,8 @@ import com.yeasinx.oshudhkhan.data.UserProfile
 import com.yeasinx.oshudhkhan.data.local.DoseLog
 import com.yeasinx.oshudhkhan.data.local.FrequencyType
 import com.yeasinx.oshudhkhan.data.local.Medicine
+import com.yeasinx.oshudhkhan.data.local.ReminderDuration
+import com.yeasinx.oshudhkhan.data.local.ReminderDurationUnit
 import com.yeasinx.oshudhkhan.data.local.Tombstone
 
 // One synced item as stored in the cloud. Deletes are kept as `deleted` markers so they
@@ -89,13 +91,32 @@ fun Medicine.toRecord() = SyncRecord(
         "intervalDays" to intervalDays,
         "reminderTimes" to reminderTimes,
         "isActive" to isActive,
-        "createdAt" to createdAt
+        "createdAt" to createdAt,
+        "reminderDuration" to reminderDuration?.let {
+            mapOf("startEpochDay" to it.startEpochDay, "amount" to it.amount, "unit" to it.unit.name)
+        }
     )
 )
 
 // Firestore returns whole numbers as Long; returns null for malformed docs so one bad doc can't break a restore.
-fun medicineFromRecord(record: SyncRecord): Medicine? = runCatching {
+fun medicineFromRecord(
+    record: SyncRecord,
+    previousDuration: ReminderDuration? = null
+): Medicine? = runCatching {
     val map = record.data
+    val duration = when {
+        // An older app may edit another field without knowing about durations.
+        !map.containsKey("reminderDuration") -> previousDuration
+        map["reminderDuration"] == null -> null
+        else -> {
+            val value = map["reminderDuration"] as Map<*, *>
+            ReminderDuration(
+                (value["startEpochDay"] as Number).toLong(),
+                Math.toIntExact((value["amount"] as Number).toLong()),
+                ReminderDurationUnit.valueOf(value["unit"] as String)
+            ).also { it.endDate } // Reject invalid dates before scheduling.
+        }
+    }
     Medicine(
         uuid = record.id,
         name = map["name"] as String,
@@ -106,7 +127,8 @@ fun medicineFromRecord(record: SyncRecord): Medicine? = runCatching {
         reminderTimes = map["reminderTimes"] as String,
         isActive = map["isActive"] as Boolean,
         createdAt = (map["createdAt"] as Number).toLong(),
-        updatedAt = record.updatedAt
+        updatedAt = record.updatedAt,
+        reminderDuration = duration
     )
 }.getOrNull()
 

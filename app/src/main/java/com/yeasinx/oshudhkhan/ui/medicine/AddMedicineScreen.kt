@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -17,6 +20,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -24,11 +28,16 @@ import androidx.compose.ui.unit.dp
 import com.yeasinx.oshudhkhan.data.DoseSchedule
 import com.yeasinx.oshudhkhan.data.local.FrequencyType
 import com.yeasinx.oshudhkhan.data.local.Medicine
+import com.yeasinx.oshudhkhan.data.local.ReminderDuration
+import com.yeasinx.oshudhkhan.data.local.ReminderDurationUnit
 import com.yeasinx.oshudhkhan.data.validateReminderTimes
 import com.yeasinx.oshudhkhan.ui.reminderClock
 import com.yeasinx.oshudhkhan.ui.reminderDayLabel
 import com.yeasinx.oshudhkhan.ui.reminderTimeFormat
+import java.time.LocalDate
 import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.time.ZonedDateTime
 
 private const val MAX_TIMES_PER_DAY = 4
@@ -38,8 +47,13 @@ private const val DEFAULT_INTERVAL_DAYS = "2"
 @Composable
 fun AddMedicineScreen(viewModel: MedicineViewModel, medicineId: Int?, onNavigateBack: () -> Unit) {
     val isEditing = medicineId != null
-    var name by rememberSaveable(medicineId) { mutableStateOf("") }
-    var dosage by rememberSaveable(medicineId) { mutableStateOf("") }
+    val nameField = key(medicineId) { rememberTextFieldState() }
+    val doseField = key(medicineId) { rememberTextFieldState() }
+    val name = nameField.text.toString()
+    val dosage = doseField.text.toString()
+    var limited by rememberSaveable(medicineId) { mutableStateOf(false) }
+    var durationAmount by rememberSaveable(medicineId) { mutableStateOf("7") }
+    var durationUnit by rememberSaveable(medicineId) { mutableStateOf(ReminderDurationUnit.DAYS) }
     var daily by rememberSaveable(medicineId) { mutableStateOf(true) }
     var intervalInput by rememberSaveable(medicineId) { mutableStateOf(DEFAULT_INTERVAL_DAYS) }
     var dailySlots by rememberSaveable(medicineId) { mutableStateOf(arrayListOf("")) }
@@ -58,8 +72,13 @@ fun AddMedicineScreen(viewModel: MedicineViewModel, medicineId: Int?, onNavigate
         val medicine = viewModel.getMedicine(medicineId) ?: return@LaunchedEffect
         original = medicine
         if (!initialized) {
-            name = medicine.name
-            dosage = medicine.dosage
+            nameField.setTextAndPlaceCursorAtEnd(medicine.name)
+            doseField.setTextAndPlaceCursorAtEnd(medicine.dosage)
+            medicine.reminderDuration?.let {
+                limited = true
+                durationAmount = it.amount.toString()
+                durationUnit = it.unit
+            }
             daily = medicine.frequencyType == FrequencyType.DAILY
             intervalInput = if (daily) DEFAULT_INTERVAL_DAYS else medicine.intervalDays.toString()
             val times = medicine.reminderTimes.split(",").map(String::trim)
@@ -73,21 +92,38 @@ fun AddMedicineScreen(viewModel: MedicineViewModel, medicineId: Int?, onNavigate
     val slots = if (daily) dailySlots else listOf(intervalSlot)
     val validation = validateReminderTimes(slots)
     val interval = if (daily) 1 else parseIntervalDays(intervalInput)
+    val amount = durationAmount.toIntOrNull()?.takeIf { it in 1..durationUnit.maxAmount }
+
+    fun durationStartingToday(today: LocalDate): ReminderDuration? {
+        if (!limited) return null
+        return ReminderDuration(
+            // Ordinary edits cannot move an existing cutoff. Newly limited courses start today.
+            startEpochDay = original?.reminderDuration?.startEpochDay ?: today.toEpochDay(),
+            amount = amount ?: return null,
+            unit = durationUnit
+        )
+    }
+
+    val duration = durationStartingToday(now.toLocalDate())
     val canSave = name.isNotBlank() && dosage.isNotBlank() &&
-        validation.isValid && interval != null && (!isEditing || original != null)
+        validation.isValid && interval != null && (!limited || duration != null) &&
+        (!isEditing || original != null)
 
     fun makeMedicine(at: ZonedDateTime): Medicine? {
         if (!validation.isValid || (isEditing && original == null)) return null
         val frequency = if (daily) FrequencyType.DAILY else FrequencyType.EVERY_N_DAYS
         val times = validation.times.joinToString(",")
         val days = interval ?: return null
+        val savedDuration = durationStartingToday(at.toLocalDate())
+        if (limited && savedDuration == null) return null
         return original?.copy(
             name = name.trim(), dosage = dosage.trim(), frequencyType = frequency,
-            timesPerDay = validation.times.size, intervalDays = days, reminderTimes = times
+            timesPerDay = validation.times.size, intervalDays = days, reminderTimes = times,
+            reminderDuration = savedDuration
         ) ?: Medicine(
             name = name.trim(), dosage = dosage.trim(), frequencyType = frequency,
             timesPerDay = validation.times.size, intervalDays = days, reminderTimes = times,
-            createdAt = at.toInstant().toEpochMilli()
+            createdAt = at.toInstant().toEpochMilli(), reminderDuration = savedDuration
         )
     }
 
@@ -96,9 +132,12 @@ fun AddMedicineScreen(viewModel: MedicineViewModel, medicineId: Int?, onNavigate
         interval == null -> "Enter a valid repeat interval."
         validation.duplicateIndices.isNotEmpty() -> "Choose a different time for each reminder."
         !validation.isValid -> "Set a time for each reminder."
+        limited && duration == null -> "Enter a valid duration."
+        duration?.endDate?.isBefore(now.toLocalDate()) == true -> "Reminders ended."
         original?.isActive == false -> "Reminders are paused."
         preview != null ->
             "${reminderDayLabel(preview.at.toLocalDate(), now.toLocalDate())} at ${preview.at.format(timeFormat)}"
+        limited && canSave -> "No reminder before the end date."
         else -> "No scheduled reminder."
     }
 
@@ -124,18 +163,20 @@ fun AddMedicineScreen(viewModel: MedicineViewModel, medicineId: Int?, onNavigate
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SectionTitle("Medicine")
                 OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
+                    state = nameField,
                     label = { Text("Medicine name") },
-                    singleLine = true,
+                    labelPosition = TextFieldLabelPosition.Attached(alwaysMinimize = true),
+                    placeholder = { Text("e.g., Napa") },
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
-                    value = dosage,
-                    onValueChange = { dosage = it },
+                    state = doseField,
                     label = { Text("Dose per reminder") },
-                    singleLine = true,
+                    labelPosition = TextFieldLabelPosition.Attached(alwaysMinimize = true),
+                    placeholder = { Text("e.g., 1 tablet or 250 mg") },
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -230,6 +271,15 @@ fun AddMedicineScreen(viewModel: MedicineViewModel, medicineId: Int?, onNavigate
                     }
                 }
             }
+            ReminderDurationFields(
+                limited = limited,
+                onLimitedChange = { limited = it },
+                amount = durationAmount,
+                onAmountChange = { durationAmount = it },
+                unit = durationUnit,
+                onUnitChange = { durationUnit = it },
+                duration = duration
+            )
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(19.dp),
@@ -300,4 +350,95 @@ fun AddMedicineScreen(viewModel: MedicineViewModel, medicineId: Int?, onNavigate
 @Composable
 private fun SectionTitle(title: String) {
     Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+}
+
+@Composable
+private fun ReminderDurationFields(
+    limited: Boolean,
+    onLimitedChange: (Boolean) -> Unit,
+    amount: String,
+    onAmountChange: (String) -> Unit,
+    unit: ReminderDurationUnit,
+    onUnitChange: (ReminderDurationUnit) -> Unit,
+    duration: ReminderDuration?
+) {
+    val colors = MaterialTheme.colorScheme
+    val amountField: @Composable (Modifier) -> Unit = { modifier ->
+        OutlinedTextField(
+            value = amount,
+            onValueChange = onAmountChange,
+            label = { Text("Duration") },
+            singleLine = true,
+            isError = duration == null,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = modifier
+        )
+    }
+    val unitField: @Composable (Modifier) -> Unit = { modifier ->
+        ReminderMenu("Unit", unit, ReminderDurationUnit.entries, { it.label }, onUnitChange, modifier)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ReminderMenu(
+            label = "Reminders end",
+            choice = limited,
+            options = listOf(false, true),
+            labelFor = { if (it) "After a duration" else "No end date" },
+            onChoose = onLimitedChange,
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (limited) {
+            if (LocalDensity.current.fontScale >= 1.4f) {
+                amountField(Modifier.fillMaxWidth())
+                unitField(Modifier.fillMaxWidth())
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    amountField(Modifier.weight(1f))
+                    unitField(Modifier.weight(1f))
+                }
+            }
+        }
+        val formatter = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM) }
+        val hint = when {
+            !limited -> "Continues until you turn reminders off."
+            duration == null -> "Enter a whole number from 1 to ${unit.maxAmount}."
+            else -> "Starts ${duration.startDate.format(formatter)} · Reminders through ${duration.endDate.format(formatter)}"
+        }
+        Text(
+            hint,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (limited && duration == null) colors.error else colors.onSurfaceVariant
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun <T> ReminderMenu(
+    label: String,
+    choice: T,
+    options: List<T>,
+    labelFor: (T) -> String,
+    onChoose: (T) -> Unit,
+    modifier: Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(expanded, onExpandedChange = { expanded = it }, modifier = modifier) {
+        OutlinedTextField(
+            value = labelFor(choice),
+            onValueChange = {},
+            readOnly = true,
+            singleLine = true,
+            label = { Text(label) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth()
+        )
+        ExposedDropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { option ->
+                DropdownMenuItem(text = { Text(labelFor(option)) }, onClick = {
+                    onChoose(option)
+                    expanded = false
+                })
+            }
+        }
+    }
 }

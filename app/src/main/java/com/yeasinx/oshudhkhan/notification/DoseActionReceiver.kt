@@ -45,16 +45,18 @@ class DoseActionReceiver : BroadcastReceiver() {
                 }
             }
             ACTION_SNOOZE -> {
-                AlarmScheduler.scheduleSnooze(
-                    context = context,
-                    requestCode = notificationId,
-                    medicineId = medicineId,
-                    medicineName = intent.getStringExtra(EXTRA_MEDICINE_NAME) ?: return,
-                    dosage = intent.getStringExtra(EXTRA_MEDICINE_DOSAGE) ?: "",
-                    date = date,
-                    time = time
-                )
-                NotificationHelper.cancel(context, notificationId)
+                val repository = (context.applicationContext as MedicineApp).repository
+                val pending = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        repository.getById(medicineId)?.let { medicine ->
+                            AlarmScheduler.scheduleSnooze(context, notificationId, medicine, date, time)
+                        }
+                        NotificationHelper.cancel(context, notificationId)
+                    } finally {
+                        pending.finish()
+                    }
+                }
             }
         }
     }

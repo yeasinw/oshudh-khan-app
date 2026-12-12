@@ -27,6 +27,7 @@ import com.yeasinx.oshudhkhan.data.local.Medicine
 fun MedicineCard(
     medicine: Medicine,
     schedule: String,
+    ended: Boolean,
     onToggleActive: (Medicine) -> Unit,
     onEdit: (Medicine) -> Unit,
     onDelete: (Medicine) -> Unit,
@@ -34,7 +35,7 @@ fun MedicineCard(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
-    val active = medicine.isActive
+    val active = medicine.isActive && !ended
 
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -114,19 +115,21 @@ fun MedicineCard(
                     )
                     Text(schedule, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
-                Text(
-                    if (active) "On" else "Paused",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (active) colors.primary else colors.onSurfaceVariant
-                )
-                Switch(
-                    checked = active,
-                    onCheckedChange = { onToggleActive(medicine) },
-                    modifier = Modifier.semantics {
-                        contentDescription = "Reminders for ${medicine.name}"
-                        stateDescription = if (active) "On" else "Paused"
-                    }
-                )
+                if (!ended) {
+                    Text(
+                        if (active) "On" else "Paused",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (active) colors.primary else colors.onSurfaceVariant
+                    )
+                    Switch(
+                        checked = active,
+                        onCheckedChange = { onToggleActive(medicine) },
+                        modifier = Modifier.semantics {
+                            contentDescription = "Reminders for ${medicine.name}"
+                            stateDescription = if (active) "On" else "Paused"
+                        }
+                    )
+                }
             }
         }
     }

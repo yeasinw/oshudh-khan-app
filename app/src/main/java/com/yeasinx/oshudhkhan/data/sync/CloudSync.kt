@@ -90,12 +90,15 @@ class CloudSync(
     // Writes go straight to the DAOs: these changes come from the cloud and must not be re-stamped or pushed
     private suspend fun applyMedicine(record: SyncRecord) {
         val existing = medicineDao.getByUuid(record.id)
-        existing?.let { AlarmScheduler.cancelMedicineAlarms(context, it) }
         if (record.deleted) {
-            existing?.let { medicineDao.deleteMedicine(it) }
+            existing?.let {
+                AlarmScheduler.cancelMedicineAlarms(context, it)
+                medicineDao.deleteMedicine(it)
+            }
             return
         }
-        val incoming = medicineFromRecord(record) ?: return
+        val incoming = medicineFromRecord(record, existing?.reminderDuration) ?: return
+        existing?.let { AlarmScheduler.cancelMedicineAlarms(context, it) }
         val saved = if (existing != null) {
             incoming.copy(id = existing.id).also { medicineDao.updateMedicine(it) }
         } else {
