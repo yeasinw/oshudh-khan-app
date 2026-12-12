@@ -25,13 +25,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.yeasinx.oshudhkhan.data.UserProfile
 import com.yeasinx.oshudhkhan.ui.auth.AuthViewModel
+import com.yeasinx.oshudhkhan.update.ProfileUpdatesRow
 
 @Composable
 fun ProfileScreen(
     viewModel: ProfileViewModel,
     authViewModel: AuthViewModel,
     bottomPadding: Dp,
-    onSignIn: () -> Unit
+    onSignIn: () -> Unit,
+    hasAvailableUpdate: Boolean,
+    onAppUpdates: () -> Unit
 ) {
     val profile by viewModel.profile.collectAsState()
     val accountEmail by authViewModel.accountEmail.collectAsState()
@@ -95,6 +98,8 @@ fun ProfileScreen(
                     onSignIn = onSignIn,
                     onSignOut = { confirmSignOut = true }
                 )
+                Spacer(Modifier.height(20.dp))
+                ProfileUpdatesRow(available = hasAvailableUpdate, onClick = onAppUpdates)
             }
         }
     }

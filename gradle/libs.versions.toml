@@ -19,8 +19,11 @@ desugarJdkLibs = "2.1.5"
 haze = "1.6.10"
 firebaseBom = "35.0.2"
 googleServices = "4.4.4"
+gson = "2.14.0"
 
 [libraries]
+gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
+androidx-lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "lifecycleRuntimeKtx" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-navigation-compose-android = { module = "androidx.navigation:navigation-compose-android", version.ref = "navigationComposeAndroid" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }

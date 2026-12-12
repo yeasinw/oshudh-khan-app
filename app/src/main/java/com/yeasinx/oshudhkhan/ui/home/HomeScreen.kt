@@ -20,6 +20,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.yeasinx.oshudhkhan.ui.reminderTimeFormat
+import com.yeasinx.oshudhkhan.update.AppVersion
+import com.yeasinx.oshudhkhan.update.HomeUpdateBanner
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.temporal.ChronoUnit
@@ -32,6 +34,9 @@ internal fun HomeScreen(
     onMarkTaken: (TodayDose) -> Unit,
     onSetUpProfile: () -> Unit,
     onAddMedicine: () -> Unit,
+    updateVersion: AppVersion?,
+    onViewUpdate: () -> Unit,
+    onLaterUpdate: (AppVersion) -> Unit,
     onToday: () -> Unit,
     onScheduled: () -> Unit,
     onCompleted: () -> Unit
@@ -80,40 +85,47 @@ internal fun HomeScreen(
                         onCompleted = onCompleted
                     )
                 }
-                when {
-                    quick != null -> item {
-                        val isDue = groups.due.isNotEmpty()
-                        val title = when {
-                            !isDue -> "Next dose"
-                            quick.time < minute -> "Overdue"
-                            else -> "Due now"
-                        }
-                        DoseSection(title) {
-                            DoseListCard {
-                                PendingDoseRow(
-                                    dose = quick,
-                                    timeFormat = timeFormat,
-                                    filledAction = isDue,
-                                    onMarkTaken = onMarkTaken.takeIf { isDue }
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        when {
+                            quick != null -> {
+                                val isDue = groups.due.isNotEmpty()
+                                val title = when {
+                                    !isDue -> "Next dose"
+                                    quick.time < minute -> "Overdue"
+                                    else -> "Due now"
+                                }
+                                DoseSection(title) {
+                                    DoseListCard {
+                                        PendingDoseRow(
+                                            dose = quick,
+                                            timeFormat = timeFormat,
+                                            filledAction = isDue,
+                                            onMarkTaken = onMarkTaken.takeIf { isDue }
+                                        )
+                                    }
+                                }
+                            }
+                            !state.hasMedicines -> {
+                                DoseSection("No medicines yet") {
+                                    Button(onClick = onAddMedicine) { Text("Add medicine") }
+                                }
+                            }
+                            else -> {
+                                Text(
+                                    when {
+                                        !state.hasActiveMedicines -> "No active reminders"
+                                        state.today.isNotEmpty() -> "All doses logged for today"
+                                        else -> "Nothing due today"
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.onSurfaceVariant
                                 )
                             }
                         }
-                    }
-                    !state.hasMedicines -> item {
-                        DoseSection("No medicines yet") {
-                            Button(onClick = onAddMedicine) { Text("Add medicine") }
+                        if (updateVersion != null) {
+                            HomeUpdateBanner(updateVersion, onViewUpdate, onLater = { onLaterUpdate(updateVersion) })
                         }
-                    }
-                    else -> item {
-                        Text(
-                            when {
-                                !state.hasActiveMedicines -> "No active reminders"
-                                state.today.isNotEmpty() -> "All doses logged for today"
-                                else -> "Nothing due today"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.onSurfaceVariant
-                        )
                     }
                 }
                 item { WeekDoseLog(state.week, today = date) }

@@ -11,7 +11,7 @@ An Android app that reminds you to take your medicine on time and keeps track of
   - A greeting based on the time of day
   - A heatmap of the last 7 days, shaded by doses taken out of doses scheduled
   - Today's doses, each with a **Take** button, an *Overdue* label when the time has passed, and the time it was taken. After tapping Take you get a few seconds to **Undo**.
-- **Profile**: name, age and email, stored on the device.
+- **Profile**: name, age and email, stored on the device. App updates are under **Profile → App updates**.
 - **Floating glass navigation bar**: icon-only tabs, where the selected tab expands to show its label, and a round **+** button to add a medicine. The bar blurs the content behind it on Android 12+.
 
 ## Tech stack
@@ -78,10 +78,18 @@ Every push to `main` runs [`.github/workflows/release.yml`](.github/workflows/re
 
   Local builds don't need these. Without `KEYSTORE_PATH`, `assembleRelease` produces an unsigned APK.
 
+## In-app updates
+
+The GitHub build checks for a newer public release when the app comes to the foreground (at most once every 12 hours after a successful automatic check). **Later** hides the Home banner for that version without hiding the release in Profile.
+
+The updater expects a stable tag, a signed `OshudhKhan-v<version>.apk` asset, and a GitHub-provided SHA-256 digest. It checks the download size and digest and verifies the APK matches the installed app's signing certificate, package name and a higher version code. Android asks the user to confirm installation. The app reschedules active medicine alarms when Android reports that it has been updated. The first version with the updater still needs to be installed manually. A locally signed debug build cannot install an official release over itself.
+
 ## Permissions
 
 | Permission | Why |
 | --- | --- |
+| `INTERNET` | Check public GitHub releases and download the APK; also used by cloud backup |
+| `REQUEST_INSTALL_PACKAGES` | Hand a user-requested, verified update to Android’s installer |
 | `POST_NOTIFICATIONS` | Show medicine reminders (Android 13+) |
 | `SCHEDULE_EXACT_ALARM` / `USE_EXACT_ALARM` | Fire reminders at the exact time |
 | `RECEIVE_BOOT_COMPLETED` | Reschedule reminders after the phone restarts |

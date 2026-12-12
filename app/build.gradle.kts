@@ -64,6 +64,11 @@ android {
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.gson) {
+        // Gson uses these build-time annotations only; Firebase brings a newer runtime copy.
+        exclude(group = "com.google.errorprone", module = "error_prone_annotations")
+    }
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.fragment)
     implementation(platform(libs.androidx.compose.bom))
