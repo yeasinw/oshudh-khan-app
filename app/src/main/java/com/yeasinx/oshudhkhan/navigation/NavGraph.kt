@@ -2,6 +2,8 @@ package com.yeasinx.oshudhkhan.navigation
 
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.Dp
 import androidx.navigation.NavHostController
@@ -23,6 +25,8 @@ import com.yeasinx.oshudhkhan.ui.home.ScheduledDosesScreen
 import com.yeasinx.oshudhkhan.ui.home.TodayDosesScreen
 import com.yeasinx.oshudhkhan.ui.home.rememberMarkTaken
 import com.yeasinx.oshudhkhan.ui.profile.ProfileScreen
+import com.yeasinx.oshudhkhan.update.AppUpdateViewModel
+import com.yeasinx.oshudhkhan.update.AppUpdatesScreen
 
 sealed class Screen(val route: String) {
     object Home : Screen("home")
@@ -35,18 +39,24 @@ sealed class Screen(val route: String) {
         fun editRoute(id: Int) = "add_medicine?medicineId=$id"
     }
     object Profile : Screen("profile")
+    object AppUpdates : Screen("app_updates")
     object SignIn : Screen("sign_in")
 }
 
 @Composable
-fun MedicineNavGraph(
+internal fun MedicineNavGraph(
     navController: NavHostController,
     viewModel: MedicineViewModel,
     homeViewModel: HomeViewModel,
     profileViewModel: ProfileViewModel,
     authViewModel: AuthViewModel,
+    appUpdates: AppUpdateViewModel,
     bottomPadding: Dp
 ) {
+    val updateState by appUpdates.state.collectAsState()
+    val openUpdates: () -> Unit = {
+        navController.navigate(Screen.AppUpdates.route) { launchSingleTop = true }
+    }
     val doseSnackbar = remember { SnackbarHostState() }
     val markTaken = rememberMarkTaken(homeViewModel, doseSnackbar)
     NavHost(
@@ -67,6 +77,9 @@ fun MedicineNavGraph(
                     }
                 },
                 onAddMedicine = { navController.navigate(Screen.AddMedicine.ADD) },
+                updateVersion = updateState.release?.version?.takeIf { updateState.showBanner },
+                onViewUpdate = openUpdates,
+                onLaterUpdate = appUpdates::later,
                 onToday = { navController.navigate(Screen.TodayDoses.route) { launchSingleTop = true } },
                 onScheduled = { navController.navigate(Screen.ScheduledDoses.route) { launchSingleTop = true } },
                 onCompleted = { navController.navigate(Screen.CompletedDoses.route) { launchSingleTop = true } }
@@ -106,8 +119,13 @@ fun MedicineNavGraph(
                 viewModel = profileViewModel,
                 authViewModel = authViewModel,
                 bottomPadding = bottomPadding,
-                onSignIn = { navController.navigate(Screen.SignIn.route) }
+                onSignIn = { navController.navigate(Screen.SignIn.route) },
+                hasAvailableUpdate = updateState.release != null,
+                onAppUpdates = openUpdates
             )
+        }
+        composable(Screen.AppUpdates.route) {
+            AppUpdatesScreen(appUpdates, onBack = { navController.popBackStack() })
         }
         composable(Screen.SignIn.route) {
             SignInScreen(viewModel = authViewModel, onNavigateBack = { navController.popBackStack() })

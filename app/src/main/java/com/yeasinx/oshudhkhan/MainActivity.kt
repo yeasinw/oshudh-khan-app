@@ -7,6 +7,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -35,8 +36,10 @@ import com.yeasinx.oshudhkhan.ui.medicine.MedicineViewModelFactory
 import com.yeasinx.oshudhkhan.ui.profile.ProfileViewModel
 import com.yeasinx.oshudhkhan.ui.profile.ProfileViewModelFactory
 import com.yeasinx.oshudhkhan.ui.theme.OshudhKhanTheme
+import com.yeasinx.oshudhkhan.update.AppUpdateViewModel
 
 class MainActivity : ComponentActivity() {
+    private val appUpdates: AppUpdateViewModel by viewModels()
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -86,6 +89,7 @@ class MainActivity : ComponentActivity() {
                                 homeViewModel = homeViewModel,
                                 profileViewModel = profileViewModel,
                                 authViewModel = authViewModel,
+                                appUpdates = appUpdates,
                                 bottomPadding = bottomPadding
                             )
                         }
@@ -98,6 +102,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        appUpdates.check()
     }
 
     private fun requestNotificationPermissionIfNeeded() {
