@@ -1,6 +1,7 @@
 package com.yeasinx.oshudhkhan.data.local
 
 import androidx.room.ColumnInfo
+import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -28,5 +29,7 @@ data class Medicine(
     val createdAt: Long = System.currentTimeMillis(),
     // Last local change; the newer side wins when merging with the cloud backup
     @ColumnInfo(defaultValue = "0")
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    @Embedded(prefix = "reminderDuration_")
+    val reminderDuration: ReminderDuration? = null
 )

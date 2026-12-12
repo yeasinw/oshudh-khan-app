@@ -2,8 +2,11 @@ package com.yeasinx.oshudhkhan.ui.medicine
 
 import com.yeasinx.oshudhkhan.data.local.FrequencyType
 import com.yeasinx.oshudhkhan.data.local.Medicine
+import com.yeasinx.oshudhkhan.data.local.ReminderDuration
+import com.yeasinx.oshudhkhan.data.local.ReminderDurationUnit
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -26,9 +29,26 @@ class MedicineListPresentationTest {
         val medicines = listOf(
             medicine(1, active = false), medicine(2), medicine(3, active = false), medicine(4)
         )
-        val groups = medicines.toMedicineSections()
+        val groups = medicines.toMedicineSections(LocalDate.of(2026, 12, 12))
         assertEquals(listOf(2, 4), groups.active.map { it.id })
         assertEquals(listOf(1, 3), groups.paused.map { it.id })
+    }
+
+    @Test fun expiredSchedulesMoveOutOfActiveAndPausedAfterTheLastDay() {
+        val first = LocalDate.of(2026, 12, 12)
+        val duration = ReminderDuration(first.toEpochDay(), 7, ReminderDurationUnit.DAYS)
+        val entries = listOf(
+            medicine(1).copy(reminderDuration = duration),
+            medicine(2, active = false).copy(reminderDuration = duration),
+            medicine(3)
+        )
+        val onLastDay = entries.toMedicineSections(duration.endDate)
+        assertEquals(listOf(1, 3), onLastDay.active.map { it.id })
+        assertEquals(listOf(2), onLastDay.paused.map { it.id })
+        val after = entries.toMedicineSections(duration.endDate.plusDays(1))
+        assertEquals(listOf(3), after.active.map { it.id })
+        assertEquals(emptyList<Medicine>(), after.paused)
+        assertEquals(listOf(1, 2), after.ended.map { it.id })
     }
 
     @Test fun dailyScheduleSortsAndDeduplicatesDisplayedTimes() {

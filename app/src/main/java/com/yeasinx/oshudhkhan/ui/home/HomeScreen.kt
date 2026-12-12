@@ -107,7 +107,7 @@ internal fun HomeScreen(
                     else -> item {
                         Text(
                             when {
-                                !state.hasActiveMedicines -> "All reminders paused"
+                                !state.hasActiveMedicines -> "No active reminders"
                                 state.today.isNotEmpty() -> "All doses logged for today"
                                 else -> "Nothing due today"
                             },

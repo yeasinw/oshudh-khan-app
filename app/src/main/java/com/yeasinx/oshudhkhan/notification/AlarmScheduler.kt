@@ -5,12 +5,11 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import com.yeasinx.oshudhkhan.data.local.FrequencyType
 import com.yeasinx.oshudhkhan.data.DoseSchedule
 import com.yeasinx.oshudhkhan.data.local.Medicine
 import java.time.LocalDate
-import java.time.ZonedDateTime
 import java.time.LocalTime
+import java.time.ZonedDateTime
 
 object AlarmScheduler {
 
@@ -23,65 +22,32 @@ object AlarmScheduler {
     private fun snoozeRequestCode(requestCode: Int) = requestCode + 50
 
     fun scheduleMedicineAlarms(context: Context, medicine: Medicine) {
-        val times = medicine.reminderTimes.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-
         val now = ZonedDateTime.now()
         val seenTimes = mutableSetOf<LocalTime>()
-        times.forEachIndexed { index, time ->
-            val parts = time.split(":")
-            if (parts.size < 2) return@forEachIndexed
-            val hour = parts[0].toIntOrNull() ?: return@forEachIndexed
-            val minute = parts[1].toIntOrNull() ?: return@forEachIndexed
-
-            val doseTime = runCatching { LocalTime.of(hour, minute) }.getOrNull()
-                ?: return@forEachIndexed
-            if (!seenTimes.add(doseTime)) return@forEachIndexed
-
-            val requestCode = requestCode(medicine.id, index)
-
-            val intervalDays = when (medicine.frequencyType) {
-                FrequencyType.DAILY -> 1
-                FrequencyType.EVERY_N_DAYS -> medicine.intervalDays
-            }
-
-            val intent = Intent(context, AlarmReceiver::class.java).apply {
-                putExtra(AlarmReceiver.EXTRA_MEDICINE_ID, medicine.id)
-                putExtra(AlarmReceiver.EXTRA_MEDICINE_NAME, medicine.name)
-                putExtra(AlarmReceiver.EXTRA_MEDICINE_DOSAGE, medicine.dosage)
-                putExtra(AlarmReceiver.EXTRA_HOUR, hour)
-                putExtra(AlarmReceiver.EXTRA_MINUTE, minute)
-                putExtra(AlarmReceiver.EXTRA_INTERVAL_DAYS, intervalDays)
-                putExtra(AlarmReceiver.EXTRA_REQUEST_CODE, requestCode)
-            }
-
-            val pendingIntent = PendingIntent.getBroadcast(
-                context,
-                requestCode,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-
-            val triggerAtMillis = DoseSchedule.nextReminderAt(medicine, doseTime, now)
-                .toInstant().toEpochMilli()
-
-            setExact(context, triggerAtMillis, pendingIntent)
+        medicine.reminderTimes.split(",").forEachIndexed { index, raw ->
+            val time = runCatching { LocalTime.parse(raw.trim()) }.getOrNull() ?: return@forEachIndexed
+            if (seenTimes.add(time)) scheduleNext(context, medicine, time, requestCode(medicine.id, index), now)
         }
+    }
+
+    internal fun scheduleNext(
+        context: Context,
+        medicine: Medicine,
+        time: LocalTime,
+        requestCode: Int,
+        after: ZonedDateTime
+    ) {
+        val next = DoseSchedule.nextReminderAt(medicine, time, after) ?: return
+        val alarm = alarmIntent(context, medicine.id, time, requestCode)
+        setExact(context, next.toInstant().toEpochMilli(), pending(context, requestCode, alarm))
     }
 
     fun cancelMedicineAlarms(context: Context, medicine: Medicine) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val times = medicine.reminderTimes.split(",")
-
-        times.forEachIndexed { index, _ ->
-            val requestCode = requestCode(medicine.id, index)
-            listOf(requestCode, snoozeRequestCode(requestCode)).forEach { code ->
-                val pendingIntent = PendingIntent.getBroadcast(
-                    context,
-                    code,
-                    Intent(context, AlarmReceiver::class.java),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-                alarmManager.cancel(pendingIntent)
+        medicine.reminderTimes.split(",").indices.forEach { index ->
+            val code = requestCode(medicine.id, index)
+            listOf(code, snoozeRequestCode(code)).forEach { key ->
+                alarmManager.cancel(pending(context, key, Intent(context, AlarmReceiver::class.java)))
             }
         }
     }
@@ -90,31 +56,29 @@ object AlarmScheduler {
     fun scheduleSnooze(
         context: Context,
         requestCode: Int,
-        medicineId: Int,
-        medicineName: String,
-        dosage: String,
+        medicine: Medicine,
         date: LocalDate,
         time: LocalTime
     ) {
-        val intent = Intent(context, AlarmReceiver::class.java).apply {
+        val trigger = ZonedDateTime.now().plusMinutes(SNOOZE_MINUTES)
+        if (!DoseSchedule.canDeliverReminder(medicine, date, time, trigger)) return
+        val alarm = alarmIntent(context, medicine.id, time, requestCode)
+            .putExtra(AlarmReceiver.EXTRA_SNOOZE_DATE, date.toString())
+        setExact(context, trigger.toInstant().toEpochMilli(), pending(context, snoozeRequestCode(requestCode), alarm))
+    }
+
+    private fun alarmIntent(context: Context, medicineId: Int, time: LocalTime, requestCode: Int) =
+        Intent(context, AlarmReceiver::class.java).apply {
             putExtra(AlarmReceiver.EXTRA_MEDICINE_ID, medicineId)
-            putExtra(AlarmReceiver.EXTRA_MEDICINE_NAME, medicineName)
-            putExtra(AlarmReceiver.EXTRA_MEDICINE_DOSAGE, dosage)
             putExtra(AlarmReceiver.EXTRA_HOUR, time.hour)
             putExtra(AlarmReceiver.EXTRA_MINUTE, time.minute)
             putExtra(AlarmReceiver.EXTRA_REQUEST_CODE, requestCode)
-            putExtra(AlarmReceiver.EXTRA_SNOOZE_DATE, date.toString())
         }
-        val pendingIntent = PendingIntent.getBroadcast(
-            context,
-            snoozeRequestCode(requestCode),
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        setExact(context, System.currentTimeMillis() + SNOOZE_MINUTES * 60_000, pendingIntent)
-    }
 
-    fun setExact(context: Context, triggerAtMillis: Long, pendingIntent: PendingIntent) {
+    private fun pending(context: Context, code: Int, intent: Intent) =
+        PendingIntent.getBroadcast(context, code, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+    private fun setExact(context: Context, triggerAtMillis: Long, pendingIntent: PendingIntent) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) return
         alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
