@@ -3,13 +3,21 @@ package com.yeasinx.oshudhkhan.ui.home
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.yeasinx.oshudhkhan.ui.reminderDayLabel
@@ -93,34 +101,80 @@ internal fun CompletedDosesScreen(
     snackbar: SnackbarHostState,
     onBack: () -> Unit
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val history by viewModel.completedHistory.collectAsState(initial = null)
     val timeFormat = reminderTimeFormat()
-    val today = state.now.toLocalDate()
-    val count = state.completed.values.sumOf { it.size }
+    val today = history?.today ?: LocalDate.now()
+    val focus = LocalFocusManager.current
+    val listState = rememberLazyListState()
+    var query by rememberSaveable { mutableStateOf("") }
+    var range by rememberSaveable { mutableStateOf<HistoryRange?>(null) }
+    var showPicker by rememberSaveable { mutableStateOf(false) }
+    val named = remember(history, query) { history?.days.orEmpty().matchingName(query) }
+    val days = remember(named, range) { named.inRange(range) }
+    val sections = remember(days) { days.entries.toList() }
+
     DoseScreen(
         title = "Completed",
-        subtitle = "Last 7 days · $count logged",
-        loading = state.isLoading,
+        loading = history == null,
         snackbar = snackbar,
-        onBack = onBack
+        onBack = onBack,
+        listState = listState,
+        actions = {
+            if (query.isNotEmpty() || range != null) {
+                TextButton(onClick = {
+                    focus.clearFocus()
+                    query = ""
+                    range = null
+                    listState.requestScrollToItem(0)
+                }) { Text("Clear filters") }
+            }
+        }
     ) {
-        if (count == 0) emptyDoses("No doses logged in the last 7 days.")
-        for ((date, doses) in state.completed) {
-            item(key = date.toString()) {
-                DoseSection(if (date == today) "Today · ${date.displayDate()}" else reminderDayLabel(date, today)) {
-                    DoseListCard {
-                        doses.forEachIndexed { index, dose ->
-                            if (index > 0) DoseDivider()
-                            DashboardDoseRow(
-                                name = dose.medicineName ?: "Medicine unavailable",
-                                detail = "Logged at ${dose.loggedTime.format(timeFormat)}",
-                                action = { TakenLabel() }
-                            )
-                        }
+        item(key = "filters") {
+            HistoryFilters(
+                query = query,
+                onQueryChange = { query = it },
+                range = range,
+                count = days.doseCount,
+                onPickDates = {
+                    focus.clearFocus()
+                    showPicker = true
+                }
+            )
+        }
+        if (days.isEmpty()) {
+            emptyDoses(
+                if (history?.days.isNullOrEmpty()) "No doses logged yet."
+                else "No matching doses. Try another medicine or date range."
+            )
+        }
+        items(sections, key = { it.key.toString() }) { (date, doses) ->
+            DoseSection(if (date == today) "Today · ${date.displayDate()}" else reminderDayLabel(date, today)) {
+                DoseListCard {
+                    doses.forEachIndexed { index, dose ->
+                        if (index > 0) DoseDivider()
+                        DashboardDoseRow(
+                            name = dose.medicineName ?: "Medicine unavailable",
+                            detail = "Logged at ${dose.loggedTime.format(timeFormat)}",
+                            action = { TakenLabel() }
+                        )
                     }
                 }
             }
         }
+    }
+    if (showPicker && history != null) {
+        HistoryDateSheet(
+            today = today,
+            range = range,
+            named = named,
+            onDismiss = { showPicker = false },
+            onApply = {
+                range = it
+                showPicker = false
+                listState.requestScrollToItem(0)
+            }
+        )
     }
 }
 
@@ -128,10 +182,12 @@ internal fun CompletedDosesScreen(
 @Composable
 private fun DoseScreen(
     title: String,
-    subtitle: String,
+    subtitle: String? = null,
     loading: Boolean,
     snackbar: SnackbarHostState,
     onBack: () -> Unit,
+    listState: LazyListState = rememberLazyListState(),
+    actions: @Composable RowScope.() -> Unit = {},
     content: LazyListScope.() -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -141,6 +197,7 @@ private fun DoseScreen(
         topBar = {
             TopAppBar(
                 title = { Text(title, fontWeight = FontWeight.Bold) },
+                actions = actions,
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -152,6 +209,7 @@ private fun DoseScreen(
         }
     ) { padding ->
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
@@ -159,7 +217,9 @@ private fun DoseScreen(
             if (loading) {
                 item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             } else {
-                item { Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant) }
+                if (subtitle != null) {
+                    item { Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant) }
+                }
                 content()
             }
         }

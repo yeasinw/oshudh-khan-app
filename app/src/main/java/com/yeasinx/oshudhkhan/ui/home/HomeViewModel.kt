@@ -15,6 +15,7 @@ import com.yeasinx.oshudhkhan.data.local.remindersEndedOn
 import com.yeasinx.oshudhkhan.notification.AlarmScheduler
 import com.yeasinx.oshudhkhan.notification.NotificationHelper
 import com.yeasinx.oshudhkhan.ui.reminderClock
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -78,6 +80,15 @@ class HomeViewModel(
     internal val showWhatsNew = whatsNew.isVisible(REMINDER_END_DATES_NOTICE)
         .stateIn(viewModelScope, sharing, false)
     private val clock = reminderClock().stateIn(viewModelScope, sharing, ZonedDateTime.now())
+
+    // Cold flow: opening Home alone must not load the entire log.
+    internal val completedHistory = combine(
+        medicineRepository.completedHistory(),
+        clock.map { it.toLocalDate() to it.zone }.distinctUntilChanged()
+    ) { logs, (today, zone) ->
+        CompletedHistory(today, historyByDay(logs, zone))
+    }.flowOn(Dispatchers.Default)
+
     private val history = clock
         .map { HomeLogWindow(it.toLocalDate(), it.zone) }
         .distinctUntilChanged()

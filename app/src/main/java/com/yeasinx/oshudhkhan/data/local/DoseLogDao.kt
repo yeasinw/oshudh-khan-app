@@ -3,6 +3,8 @@ package com.yeasinx.oshudhkhan.data.local
 import androidx.room.*
 import kotlinx.coroutines.flow.Flow
 
+data class LoggedDose(val medicineName: String?, val takenAt: Long)
+
 @Dao
 interface DoseLogDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
@@ -24,6 +26,14 @@ interface DoseLogDao {
         firstLoggedAt: Long,
         afterLastLoggedAt: Long
     ): Flow<List<DoseLog>>
+
+    // Keep history for deleted medicines, but never match a recycled local id.
+    @Query(
+        "SELECT m.name AS medicineName, d.takenAt FROM dose_logs d " +
+            "LEFT JOIN medicines m ON m.uuid = d.medicineUuid " +
+            "ORDER BY d.takenAt DESC, d.id DESC"
+    )
+    fun completedHistory(): Flow<List<LoggedDose>>
 
     @Query("SELECT * FROM dose_logs")
     suspend fun getAll(): List<DoseLog>

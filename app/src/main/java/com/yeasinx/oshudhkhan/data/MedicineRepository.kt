@@ -46,6 +46,8 @@ class MedicineRepository(
 
     suspend fun getActiveMedicines(): List<Medicine> = dao.getActiveMedicines()
 
+    fun completedHistory() = doseLogDao.completedHistory()
+
     fun homeLogs(
         from: LocalDate,
         to: LocalDate,
